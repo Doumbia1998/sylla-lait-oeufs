@@ -1,0 +1,95 @@
+name: Tester, construire et déployer
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: deploiement-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  IMAGE_API: ghcr.io/doumbia1998/sylla-lait-oeufs/api
+  IMAGE_WEB: ghcr.io/doumbia1998/sylla-lait-oeufs/web
+
+jobs:
+  tester:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run lint
+
+  construire:
+    needs: tester
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, packages: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image API
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_API }}:${{ github.sha }},${{ env.IMAGE_API }}:latest
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+      - name: Image site
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: ${{ env.IMAGE_WEB }}:${{ github.sha }},${{ env.IMAGE_WEB }}:latest
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+  deployer:
+    needs: construire
+    runs-on: ubuntu-latest
+    environment: production
+    permissions: { contents: read, packages: read }
+    env:
+      VPS_HOTE: ${{ secrets.VPS_HOTE }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Vérifier la configuration
+        run: |
+          if [ -z "$VPS_HOTE" ]; then
+            echo "::warning::Secrets VPS_HOTE et VPS_CLE_SSH absents : déploiement ignoré. Voir README."
+            echo "IGNORER=1" >> "$GITHUB_ENV"
+          fi
+      - name: Clé SSH
+        if: env.IGNORER != '1'
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.VPS_CLE_SSH }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$VPS_HOTE" >> ~/.ssh/known_hosts
+      - name: Envoyer la configuration
+        if: env.IGNORER != '1'
+        run: scp deploy/docker-compose.yml deploy/Caddyfile deploy/deployer.sh deploy/sauvegarder.sh deploy@"$VPS_HOTE":/opt/sylla/
+      - name: Mettre en ligne
+        if: env.IGNORER != '1'
+        run: |
+          ssh deploy@"$VPS_HOTE" "
+            echo '${{ secrets.GITHUB_TOKEN }}' | docker login ghcr.io -u '${{ github.actor }}' --password-stdin || exit 1
+            status=0
+            /opt/sylla/deployer.sh '${{ github.sha }}' || status=\$?
+            docker logout ghcr.io
+            exit \$status
+          "

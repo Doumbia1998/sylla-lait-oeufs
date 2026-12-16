@@ -1,0 +1,66 @@
+# Tourne sur le VPS. Les images sont construites par GitHub Actions.
+# Limites de mémoire prévues pour un VPS de 4 Go (KVM 1).
+
+x-journaux: &journaux
+  logging:
+    driver: json-file
+    options: { max-size: '10m', max-file: '3' } # évite de remplir le disque
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sylla
+      POSTGRES_USER: sylla
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?manquant dans .env}
+    volumes:
+      - donnees-postgres:/var/lib/postgresql/data
+    command: ['postgres', '-c', 'shared_buffers=128MB', '-c', 'max_connections=30']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U sylla -d sylla']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+    <<: *journaux
+
+  api:
+    image: ${IMAGE_API:-ghcr.io/doumbia1998/sylla-lait-oeufs/api}:${TAG:-latest}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://sylla:${POSTGRES_PASSWORD}@postgres:5432/sylla
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?manquant dans .env}
+      JWT_SECRET: ${JWT_SECRET:?manquant dans .env}
+      PORT: 3001
+    depends_on:
+      postgres: { condition: service_healthy }
+    mem_limit: 384m
+    <<: *journaux
+
+  web:
+    image: ${IMAGE_WEB:-ghcr.io/doumbia1998/sylla-lait-oeufs/web}:${TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      api: { condition: service_healthy }
+    mem_limit: 384m
+    <<: *journaux
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ['80:80', '443:443', '443:443/udp']
+    environment:
+      DOMAINE: ${DOMAINE:?manquant dans .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - donnees-caddy:/data
+      - config-caddy:/config
+    depends_on: [web, api]
+    mem_limit: 128m
+    <<: *journaux
+
+volumes:
+  donnees-postgres:
+  donnees-caddy:
+  config-caddy:

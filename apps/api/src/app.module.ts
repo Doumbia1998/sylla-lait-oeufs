@@ -1,0 +1,51 @@
+import { DynamicModule, Module, OnApplicationShutdown, Inject } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { Pool } from 'pg';
+import { AuthController, AdminGuard } from './auth/auth';
+import { CommandesController, CommandesService } from './commandes/commandes';
+import { Config } from './config';
+import { CONFIG } from './commun/tokens';
+import { DB, Db } from './db/client';
+import { PertesController, PertesService } from './pertes/pertes';
+import { ProduitsController, ProduitsService } from './produits/produits';
+import { SanteController } from './sante/sante.controller';
+import { StockController, StockService } from './stock/stock';
+import { TableauDeBordController, TableauDeBordService } from './tableau-de-bord/tableau-de-bord';
+
+const POOL = Symbol('POOL');
+
+@Module({})
+export class AppModule implements OnApplicationShutdown {
+  constructor(@Inject(POOL) private readonly pool: Pool) {}
+
+  static avec(config: Config, db: Db, pool: Pool): DynamicModule {
+    return {
+      module: AppModule,
+      imports: [JwtModule.register({ secret: config.JWT_SECRET })],
+      controllers: [
+        SanteController,
+        AuthController,
+        ProduitsController,
+        CommandesController,
+        StockController,
+        PertesController,
+        TableauDeBordController,
+      ],
+      providers: [
+        { provide: CONFIG, useValue: config },
+        { provide: DB, useValue: db },
+        { provide: POOL, useValue: pool },
+        AdminGuard,
+        ProduitsService,
+        CommandesService,
+        StockService,
+        PertesService,
+        TableauDeBordService,
+      ],
+    };
+  }
+
+  async onApplicationShutdown() {
+    await this.pool.end();
+  }
+}

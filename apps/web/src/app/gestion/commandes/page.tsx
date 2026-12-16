@@ -1,0 +1,99 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { apiGestion } from '@/lib/api-gestion';
+import { fcfa } from '@/lib/format';
+import { PAIEMENTS } from '@/lib/types';
+
+type Statut = 'a_preparer' | 'en_route' | 'livree' | 'annulee';
+type Commande = {
+  id: number;
+  statut: Statut;
+  statutPaiement: 'en_attente' | 'paye';
+  modePaiement: string;
+  totalFcfa: number;
+  adresse: string | null;
+  client: { nom: string; telephone: string; quartier: string | null };
+  lignes: { nom: string; format: string; quantite: number }[];
+};
+
+const STATUTS: { id: Statut; label: string; classe: string }[] = [
+  { id: 'a_preparer', label: 'À préparer', classe: '' },
+  { id: 'en_route', label: 'En route', classe: '' },
+  { id: 'livree', label: 'Livrée', classe: 'vert' },
+  { id: 'annulee', label: 'Annulée', classe: 'rouge' },
+];
+
+const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
+
+export default function Commandes() {
+  const [date, setDate] = useState(aujourdhui);
+  const [liste, setListe] = useState<Commande[] | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const charger = useCallback(() => {
+    apiGestion<Commande[]>(`/commandes?date=${date}`).then(setListe).catch((e) => setErreur(e.message));
+  }, [date]);
+  useEffect(charger, [charger]);
+
+  async function maj(id: number, d: Partial<Pick<Commande, 'statut' | 'statutPaiement'>>) {
+    if (d.statut === 'livree' && !confirm('Marquer comme livrée ? Le stock sera mis à jour.')) return;
+    try {
+      await apiGestion(`/commandes/${id}`, { method: 'PATCH', body: JSON.stringify(d) });
+      charger();
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Erreur');
+    }
+  }
+
+  const total = (liste ?? []).filter((c) => c.statut !== 'annulee').reduce((s, c) => s + c.totalFcfa, 0);
+
+  return (
+    <>
+      <h1>Commandes</h1>
+      <div style={{ display: 'flex', gap: 12, alignItems: 'end', flexWrap: 'wrap' }}>
+        <div>
+          <label htmlFor="date">Date de livraison</label>
+          <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        <p><strong>{liste?.length ?? 0}</strong> commandes · <strong>{fcfa(total)}</strong></p>
+      </div>
+      {erreur && <p className="erreur">{erreur}</p>}
+      <div className="carte" style={{ marginTop: 16, overflowX: 'auto' }}>
+        {liste === null ? <p className="doux">Chargement…</p> : liste.length === 0 ? <p className="doux">Aucune commande pour cette date.</p> : (
+          <table>
+            <thead><tr><th>N°</th><th>Client</th><th>Produits</th><th>Total</th><th>Paiement</th><th>Statut</th></tr></thead>
+            <tbody>
+              {liste.map((c) => (
+                <tr key={c.id}>
+                  <td>{c.id}</td>
+                  <td>
+                    <strong>{c.client.nom}</strong><br />
+                    <a href={`tel:${c.client.telephone}`}>{c.client.telephone}</a>
+                    {c.client.quartier && <><br /><span className="doux">{c.client.quartier}</span></>}
+                    {c.adresse && <><br /><span className="doux">{c.adresse}</span></>}
+                  </td>
+                  <td>{c.lignes.map((l, i) => <div key={i}>{l.quantite} × {l.nom} {l.format}</div>)}</td>
+                  <td>{fcfa(c.totalFcfa)}</td>
+                  <td>
+                    {PAIEMENTS.find((p) => p.id === c.modePaiement)?.label}<br />
+                    {c.statutPaiement === 'paye' ? (
+                      <span className="pastille vert">Payé</span>
+                    ) : (
+                      <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, marginTop: 4 }} onClick={() => maj(c.id, { statutPaiement: 'paye' })}>Marquer payé</button>
+                    )}
+                  </td>
+                  <td>
+                    <select value={c.statut} aria-label={`Statut de la commande ${c.id}`} onChange={(e) => maj(c.id, { statut: e.target.value as Statut })} disabled={c.statut === 'livree'}>
+                      {STATUTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </>
+  );
+}

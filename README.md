@@ -1,0 +1,92 @@
+# Nôno Kené frais · vente de lait et d'œufs
+
+Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot, pertes, marges).
+
+| Partie | Technique |
+| --- | --- |
+| Site et gestion (`apps/web`) | Next.js 16, React, TypeScript |
+| API (`apps/api`) | NestJS 11, TypeScript, API REST sous `/api` |
+| Base de données | PostgreSQL 16, avec Drizzle ORM |
+| Mise en ligne | GitHub Actions → images Docker → VPS, HTTPS par Caddy |
+
+## Ce qui marche déjà
+
+- **Site vitrine** (`/`) : produits et prix lus dans la base, liens WhatsApp.
+- **Commander** (`/commander`) : panier, choix du paiement (Orange Money, Moov Money, Wave, à la livraison), coordonnées. Le téléphone garde le nom du client pour la prochaine fois.
+- **Gestion** (`/gestion`, protégée par mot de passe) :
+  - tableau de bord : ventes et commandes du jour, lots à écouler dans les 12 h, marge nette du mois ;
+  - commandes : liste par date, statut, « Marquer payé ». Une commande livrée retire les produits du stock, en commençant par les lots qui expirent le plus tôt ;
+  - stock : saisie d'une collecte (crée un lot avec sa date d'expiration), stock par produit et seuil d'alerte ;
+  - pertes : œufs cassés, lait périmé ou tourné, avec leur coût dans les marges.
+
+**Prochaines étapes :** paiement mobile money en ligne, messages WhatsApp (confirmation, bilan du soir, alertes), abonnements, tournées de livraison, assistant IA écrit et vocal.
+
+## Développer sur son ordinateur
+
+Il faut Node.js 22 et PostgreSQL.
+
+```bash
+cp .env.example .env          # puis remplir les valeurs
+npm install
+set -a; source .env; set +a
+npm run dev:api               # API sur http://localhost:3001
+npm run dev:web               # site sur http://localhost:3000
+npm test                      # tests
+```
+
+Au démarrage, l'API crée les tables et ajoute le catalogue de départ si la base est vide.
+Après une modification de `apps/api/src/db/schema.ts`, créer la migration avec `npm run db:generate -w apps/api`.
+
+## Mise en ligne sur le VPS (sans Coolify)
+
+À chaque `push` sur `main`, GitHub Actions :
+
+1. lance les tests et construit l'application (sur les serveurs de GitHub, pas sur le VPS) ;
+2. publie deux images Docker sur `ghcr.io` ;
+3. se connecte au VPS, télécharge les images et les démarre avec `deploy/deployer.sh`.
+   Si la nouvelle version ne répond pas, l'ancienne est remise en ligne automatiquement.
+
+### Installation, une seule fois
+
+1. **Clé SSH pour GitHub** : sur votre ordinateur, `ssh-keygen -t ed25519 -f cle-github -N ""`.
+   Cela donne `cle-github` (privée) et `cle-github.pub` (publique).
+2. **Préparer le VPS** (Ubuntu 24.04, en root) :
+   ```bash
+   curl -fsSLO https://raw.githubusercontent.com/Doumbia1998/sylla-lait-oeufs/main/deploy/installer-serveur.sh
+   bash installer-serveur.sh
+   ```
+   Le script demande le domaine, le mot de passe de la gestion et la clé publique (`cle-github.pub`).
+   Il installe Docker, ajoute 2 Go de swap, ouvre le pare-feu, crée l'utilisateur `deploy`,
+   écrit les secrets dans `/opt/sylla/.env` et programme une sauvegarde de la base chaque nuit à 2 h.
+   (Si le dépôt est privé, copiez le script à la main au lieu d'utiliser `curl`.)
+3. **Nom de domaine** : chez le vendeur du domaine, créez un enregistrement `A` qui pointe vers l'adresse IP du VPS.
+4. **Secrets GitHub** : dans le dépôt, *Settings → Secrets and variables → Actions*, ajoutez :
+   - `VPS_HOTE` : l'adresse IP du VPS ;
+   - `VPS_CLE_SSH` : le contenu de `cle-github` (la clé privée).
+5. **Premier déploiement** : onglet *Actions* → « Tester, construire et déployer » → *Run workflow*.
+
+Tant que les secrets ne sont pas ajoutés, les tests et les images se font quand même, et l'étape de déploiement est ignorée.
+
+### Mémoire utilisée
+
+Mesuré en test : environ 190 Mo au repos pour l'ensemble (PostgreSQL 55 Mo, API 85 Mo, site 35 Mo, Caddy 16 Mo).
+Chaque service a une limite (`mem_limit`) pour qu'aucun ne puisse faire tomber les autres.
+
+### Commandes utiles sur le VPS
+
+```bash
+cd /opt/sylla
+docker compose ps                    # état des services
+docker compose logs -f --tail=100 api   # journaux de l'API
+docker compose restart web           # redémarrer le site
+./sauvegarder.sh                     # sauvegarde immédiate
+ls sauvegardes/                      # sauvegardes (14 derniers jours)
+```
+
+Restaurer une sauvegarde (dans une base vide, par exemple sur un nouveau serveur) :
+
+```bash
+gunzip -c sauvegardes/sylla-AAAA-MM-JJ_HHMM.sql.gz | docker compose exec -T postgres psql -U sylla -d sylla
+```
+
+Pensez à copier de temps en temps le dossier `sauvegardes/` hors du VPS.

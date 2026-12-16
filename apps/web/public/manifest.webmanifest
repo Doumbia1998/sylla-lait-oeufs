@@ -1,0 +1,9 @@
+{
+  "name": "Nôno Kené frais",
+  "short_name": "Nôno Kené",
+  "start_url": "/commander",
+  "display": "standalone",
+  "background_color": "#FFFDF6",
+  "theme_color": "#1B3A8C",
+  "lang": "fr"
+}

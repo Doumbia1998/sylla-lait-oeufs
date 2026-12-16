@@ -1,0 +1,122 @@
+import {
+  boolean,
+  index,
+  integer,
+  pgEnum,
+  pgTable,
+  serial,
+  text,
+  timestamp,
+  date,
+} from 'drizzle-orm/pg-core';
+
+// Tous les montants sont en FCFA, en nombres entiers.
+
+export const categorieProduit = pgEnum('categorie_produit', ['lait', 'fene', 'oeufs']);
+export const statutCommande = pgEnum('statut_commande', [
+  'a_preparer',
+  'en_route',
+  'livree',
+  'annulee',
+]);
+export const modePaiement = pgEnum('mode_paiement', [
+  'orange_money',
+  'moov_money',
+  'wave',
+  'especes',
+]);
+export const statutPaiement = pgEnum('statut_paiement', ['en_attente', 'paye']);
+export const raisonPerte = pgEnum('raison_perte', ['casse', 'perime', 'tourne', 'autre']);
+
+export const produits = pgTable('produits', {
+  id: serial('id').primaryKey(),
+  categorie: categorieProduit('categorie').notNull(),
+  nom: text('nom').notNull(),
+  format: text('format').notNull(),
+  /** Prix de vente. null = prix pas encore fixé (affiché « [PRIX] »). */
+  prixFcfa: integer('prix_fcfa'),
+  /** Coût de revient d'une unité, pour calculer les marges. */
+  coutFcfa: integer('cout_fcfa').notNull().default(0),
+  /** Durée de conservation d'un lot, en heures. */
+  conservationHeures: integer('conservation_heures').notNull().default(24),
+  /** Seuil d'alerte de stock (en unités). */
+  seuilAlerte: integer('seuil_alerte').notNull().default(0),
+  /**
+   * Nombre de pièces dans une unité vendue (30 pour un plateau d'œufs, 1 sinon).
+   * Les pertes se déclarent en pièces : « 14 œufs cassés ».
+   */
+  piecesParUnite: integer('pieces_par_unite').notNull().default(1),
+  actif: boolean('actif').notNull().default(true),
+  ordre: integer('ordre').notNull().default(0),
+});
+
+export const clients = pgTable('clients', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull(),
+  telephone: text('telephone').notNull().unique(),
+  quartier: text('quartier'),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const commandes = pgTable(
+  'commandes',
+  {
+    id: serial('id').primaryKey(),
+    clientId: integer('client_id')
+      .notNull()
+      .references(() => clients.id),
+    statut: statutCommande('statut').notNull().default('a_preparer'),
+    modePaiement: modePaiement('mode_paiement').notNull(),
+    statutPaiement: statutPaiement('statut_paiement').notNull().default('en_attente'),
+    totalFcfa: integer('total_fcfa').notNull(),
+    dateLivraison: date('date_livraison').notNull(),
+    adresse: text('adresse'),
+    note: text('note'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('commandes_date_idx').on(t.dateLivraison)],
+);
+
+export const lignesCommande = pgTable('lignes_commande', {
+  id: serial('id').primaryKey(),
+  commandeId: integer('commande_id')
+    .notNull()
+    .references(() => commandes.id, { onDelete: 'cascade' }),
+  produitId: integer('produit_id')
+    .notNull()
+    .references(() => produits.id),
+  quantite: integer('quantite').notNull(),
+  prixUnitaireFcfa: integer('prix_unitaire_fcfa').notNull(),
+  coutUnitaireFcfa: integer('cout_unitaire_fcfa').notNull().default(0),
+});
+
+/** Un lot = une collecte ou une production (ex. 14 L de lait collectés à 6 h). */
+export const lots = pgTable(
+  'lots',
+  {
+    id: serial('id').primaryKey(),
+    code: text('code').notNull().unique(),
+    produitId: integer('produit_id')
+      .notNull()
+      .references(() => produits.id),
+    quantiteInitiale: integer('quantite_initiale').notNull(),
+    quantiteRestante: integer('quantite_restante').notNull(),
+    collecteLe: timestamp('collecte_le', { withTimezone: true }).notNull().defaultNow(),
+    expireLe: timestamp('expire_le', { withTimezone: true }).notNull(),
+    fournisseur: text('fournisseur'),
+  },
+  (t) => [index('lots_expire_idx').on(t.expireLe)],
+);
+
+export const pertes = pgTable('pertes', {
+  id: serial('id').primaryKey(),
+  produitId: integer('produit_id')
+    .notNull()
+    .references(() => produits.id),
+  lotId: integer('lot_id').references(() => lots.id),
+  quantite: integer('quantite').notNull(),
+  raison: raisonPerte('raison').notNull(),
+  coutFcfa: integer('cout_fcfa').notNull(),
+  note: text('note'),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});

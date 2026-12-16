@@ -1,0 +1,114 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { apiGestion } from '@/lib/api-gestion';
+
+type Produit = { id: number; nom: string; format: string };
+type LigneLot = {
+  lot: { id: number; code: string; quantiteInitiale: number; quantiteRestante: number; collecteLe: string; expireLe: string; fournisseur: string | null };
+  produit: Produit;
+};
+type StockProduit = { produitId: number; nom: string; format: string; quantite: number; seuilAlerte: number };
+
+export default function Stock() {
+  const [produits, setProduits] = useState<Produit[]>([]);
+  const [lots, setLots] = useState<LigneLot[]>([]);
+  const [totaux, setTotaux] = useState<StockProduit[]>([]);
+  const [produitId, setProduitId] = useState<number>(0);
+  const [quantite, setQuantite] = useState('');
+  const [fournisseur, setFournisseur] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+  const [erreur, setErreur] = useState<string | null>(null);
+
+  const charger = useCallback(() => {
+    apiGestion<LigneLot[]>('/stock/lots').then(setLots).catch((e) => setErreur(e.message));
+    apiGestion<StockProduit[]>('/stock/produits').then(setTotaux).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    apiGestion<Produit[]>('/produits/gestion').then((p) => { setProduits(p); setProduitId(p[0]?.id ?? 0); });
+    charger();
+  }, [charger]);
+
+  async function saisir(e: React.FormEvent) {
+    e.preventDefault();
+    setErreur(null);
+    try {
+      const lot = await apiGestion<{ code: string }>('/stock/collectes', {
+        method: 'POST',
+        body: JSON.stringify({ produitId, quantite: Number(quantite), fournisseur: fournisseur || undefined }),
+      });
+      setMessage(`Lot ${lot.code} enregistré.`);
+      setQuantite('');
+      charger();
+    } catch (err) {
+      setErreur(err instanceof Error ? err.message : 'Erreur');
+    }
+  }
+
+  const maintenant = Date.now();
+  const etat = (expire: string) => {
+    const h = (new Date(expire).getTime() - maintenant) / 3600_000;
+    if (h < 0) return <span className="pastille rouge">Expiré</span>;
+    if (h < 12) return <span className="pastille rouge">Expire dans {Math.max(1, Math.round(h))} h</span>;
+    return <span className="pastille">{new Date(expire).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>;
+  };
+
+  return (
+    <>
+      <h1>Stock et lots</h1>
+      <div className="grille" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
+        <form className="carte" onSubmit={saisir}>
+          <h2>Saisir une collecte</h2>
+          <label htmlFor="produit">Produit</label>
+          <select id="produit" value={produitId} onChange={(e) => setProduitId(Number(e.target.value))}>
+            {produits.map((p) => <option key={p.id} value={p.id}>{p.nom} · {p.format}</option>)}
+          </select>
+          <label htmlFor="qte">Quantité (unités vendues : bouteilles, bidons, plateaux)</label>
+          <input id="qte" type="number" min={1} required value={quantite} onChange={(e) => setQuantite(e.target.value)} />
+          <label htmlFor="fournisseur">Ferme ou fournisseur (facultatif)</label>
+          <input id="fournisseur" value={fournisseur} onChange={(e) => setFournisseur(e.target.value)} />
+          {message && <p role="status">{message}</p>}
+          {erreur && <p className="erreur" role="alert">{erreur}</p>}
+          <button className="bouton" style={{ marginTop: 16 }}>Enregistrer le lot</button>
+        </form>
+        <section className="carte">
+          <h2>Stock par produit</h2>
+          <table>
+            <tbody>
+              {totaux.map((t) => (
+                <tr key={t.produitId}>
+                  <td>{t.nom} · {t.format}</td>
+                  <td>
+                    <strong>{t.quantite}</strong>{' '}
+                    {t.seuilAlerte > 0 && t.quantite < t.seuilAlerte && <span className="pastille rouge">sous le seuil de {t.seuilAlerte}</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      </div>
+
+      <section className="carte" style={{ marginTop: 16, overflowX: 'auto' }}>
+        <h2>Lots en stock</h2>
+        {lots.length === 0 ? <p className="doux">Aucun lot en stock.</p> : (
+          <table>
+            <thead><tr><th>Lot</th><th>Produit</th><th>Reste</th><th>Collecté</th><th>Expiration</th></tr></thead>
+            <tbody>
+              {lots.map(({ lot, produit }) => (
+                <tr key={lot.id}>
+                  <td><strong>{lot.code}</strong>{lot.fournisseur && <><br /><span className="doux">{lot.fournisseur}</span></>}</td>
+                  <td>{produit.nom} · {produit.format}</td>
+                  <td>{lot.quantiteRestante} / {lot.quantiteInitiale}</td>
+                  <td>{new Date(lot.collecteLe).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>{etat(lot.expireLe)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </>
+  );
+}

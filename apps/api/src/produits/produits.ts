@@ -1,0 +1,88 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { asc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { AdminGuard } from '../auth/auth';
+import { ZodPipe } from '../commun/zod.pipe';
+import { DB, Db } from '../db/client';
+import { produits } from '../db/schema';
+
+export const produitSchema = z.object({
+  categorie: z.enum(['lait', 'fene', 'oeufs']),
+  nom: z.string().trim().min(1),
+  format: z.string().trim().min(1),
+  prixFcfa: z.number().int().positive().nullable(),
+  coutFcfa: z.number().int().min(0).default(0),
+  conservationHeures: z.number().int().positive().default(24),
+  seuilAlerte: z.number().int().min(0).default(0),
+  piecesParUnite: z.number().int().positive().default(1),
+  actif: z.boolean().default(true),
+  ordre: z.number().int().default(0),
+});
+const modifSchema = produitSchema.partial();
+
+@Injectable()
+export class ProduitsService {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  lister(tous = false) {
+    const q = this.db.select().from(produits).orderBy(asc(produits.ordre), asc(produits.id));
+    return tous ? q : q.where(eq(produits.actif, true));
+  }
+
+  async creer(d: z.infer<typeof produitSchema>) {
+    const [p] = await this.db.insert(produits).values(d).returning();
+    return p;
+  }
+
+  async modifier(id: number, d: z.infer<typeof modifSchema>) {
+    const [p] = await this.db.update(produits).set(d).where(eq(produits.id, id)).returning();
+    if (!p) throw new NotFoundException('Produit introuvable');
+    return p;
+  }
+}
+
+@Controller('produits')
+export class ProduitsController {
+  constructor(@Inject(ProduitsService) private readonly service: ProduitsService) {}
+
+  /** Public : catalogue affiché sur le site. Les coûts restent cachés. */
+  @Get()
+  async catalogue() {
+    const liste = await this.service.lister();
+    return liste.map(({ coutFcfa: _c, seuilAlerte: _s, ...p }) => p);
+  }
+
+  @Get('gestion')
+  @UseGuards(AdminGuard)
+  tous(@Query('tous') tous?: string) {
+    return this.service.lister(tous === '1');
+  }
+
+  @Post()
+  @UseGuards(AdminGuard)
+  creer(@Body(new ZodPipe(produitSchema)) d: z.infer<typeof produitSchema>) {
+    return this.service.creer(d);
+  }
+
+  @Patch(':id')
+  @UseGuards(AdminGuard)
+  modifier(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(modifSchema)) d: z.infer<typeof modifSchema>,
+  ) {
+    return this.service.modifier(id, d);
+  }
+}

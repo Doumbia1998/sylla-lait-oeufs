@@ -1,0 +1,10 @@
+.page { max-width: 640px; padding-top: 20px; padding-bottom: 40px; }
+.liste { display: grid; gap: 10px; margin-bottom: 24px; }
+.ligne { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; }
+.compteur { display: flex; align-items: center; gap: 12px; font-weight: 700; }
+.compteur button {
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bord); background: #fff;
+  font-size: 1.3em; cursor: pointer; color: var(--bleu);
+}
+.valider { width: 100%; margin-top: 20px; font-size: 1.1em; }
+.page h2 { margin-top: 24px; font-size: 1.2em; }

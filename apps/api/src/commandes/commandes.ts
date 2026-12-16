@@ -1,0 +1,189 @@
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Injectable,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import { AdminGuard } from '../auth/auth';
+import { Config } from '../config';
+import { jourActuel, lendemain } from '../commun/dates';
+import { CONFIG } from '../commun/tokens';
+import { ZodPipe } from '../commun/zod.pipe';
+import { DB, Db } from '../db/client';
+import { clients, commandes, lignesCommande, lots, produits } from '../db/schema';
+
+const telephone = z
+  .string()
+  .transform((t) => t.replace(/[\s.-]/g, ''))
+  .pipe(z.string().regex(/^(\+223)?\d{8}$/, 'Numéro malien à 8 chiffres attendu'));
+
+export const nouvelleCommandeSchema = z.object({
+  client: z.object({
+    nom: z.string().trim().min(2),
+    telephone,
+    quartier: z.string().trim().optional(),
+  }),
+  lignes: z
+    .array(z.object({ produitId: z.number().int(), quantite: z.number().int().min(1).max(500) }))
+    .min(1, 'Le panier est vide'),
+  modePaiement: z.enum(['orange_money', 'moov_money', 'wave', 'especes']),
+  dateLivraison: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  adresse: z.string().trim().max(300).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+export type NouvelleCommande = z.infer<typeof nouvelleCommandeSchema>;
+
+const statutSchema = z.object({
+  statut: z.enum(['a_preparer', 'en_route', 'livree', 'annulee']).optional(),
+  statutPaiement: z.enum(['en_attente', 'paye']).optional(),
+});
+
+@Injectable()
+export class CommandesService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+  ) {}
+
+  async creer(d: NouvelleCommande) {
+    const ids = [...new Set(d.lignes.map((l) => l.produitId))];
+    const trouves = await this.db.select().from(produits).where(inArray(produits.id, ids));
+    const parId = new Map(trouves.map((p) => [p.id, p]));
+
+    const lignes = d.lignes.map((l) => {
+      const p = parId.get(l.produitId);
+      if (!p || !p.actif) throw new BadRequestException(`Produit ${l.produitId} indisponible`);
+      if (p.prixFcfa == null) throw new BadRequestException(`Le prix de « ${p.nom} » n'est pas encore fixé`);
+      return { ...l, prixUnitaireFcfa: p.prixFcfa, coutUnitaireFcfa: p.coutFcfa };
+    });
+    const total = lignes.reduce((s, l) => s + l.prixUnitaireFcfa * l.quantite, 0);
+    const dateLivraison = d.dateLivraison ?? lendemain(jourActuel(this.config.TZ_ENTREPRISE));
+
+    return this.db.transaction(async (tx) => {
+      const [client] = await tx
+        .insert(clients)
+        .values(d.client)
+        .onConflictDoUpdate({
+          target: clients.telephone,
+          set: { nom: d.client.nom, quartier: d.client.quartier },
+        })
+        .returning();
+      const [commande] = await tx
+        .insert(commandes)
+        .values({
+          clientId: client.id,
+          modePaiement: d.modePaiement,
+          totalFcfa: total,
+          dateLivraison,
+          adresse: d.adresse,
+          note: d.note,
+        })
+        .returning();
+      await tx.insert(lignesCommande).values(lignes.map((l) => ({ ...l, commandeId: commande.id })));
+      return { id: commande.id, totalFcfa: total, dateLivraison, modePaiement: d.modePaiement };
+    });
+  }
+
+  async lister(date?: string) {
+    const jour = date ?? jourActuel(this.config.TZ_ENTREPRISE);
+    const liste = await this.db
+      .select({ commande: commandes, client: clients })
+      .from(commandes)
+      .innerJoin(clients, eq(clients.id, commandes.clientId))
+      .where(eq(commandes.dateLivraison, jour))
+      .orderBy(desc(commandes.creeLe));
+    if (liste.length === 0) return [];
+    const lignes = await this.db
+      .select({ ligne: lignesCommande, produit: produits })
+      .from(lignesCommande)
+      .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
+      .where(inArray(lignesCommande.commandeId, liste.map((l) => l.commande.id)));
+    return liste.map(({ commande, client }) => ({
+      ...commande,
+      client,
+      lignes: lignes
+        .filter((l) => l.ligne.commandeId === commande.id)
+        .map((l) => ({
+          produitId: l.produit.id,
+          nom: l.produit.nom,
+          format: l.produit.format,
+          quantite: l.ligne.quantite,
+          prixUnitaireFcfa: l.ligne.prixUnitaireFcfa,
+        })),
+    }));
+  }
+
+  async changerStatut(id: number, d: z.infer<typeof statutSchema>) {
+    return this.db.transaction(async (tx) => {
+      const [avant] = await tx.select().from(commandes).where(eq(commandes.id, id)).for('update');
+      if (!avant) throw new NotFoundException('Commande introuvable');
+      const [apres] = await tx.update(commandes).set(d).where(eq(commandes.id, id)).returning();
+
+      // À la livraison, on retire les produits du stock, en commençant
+      // par les lots qui expirent le plus tôt.
+      if (d.statut === 'livree' && avant.statut !== 'livree') {
+        const lignes = await tx.select().from(lignesCommande).where(eq(lignesCommande.commandeId, id));
+        for (const l of lignes) {
+          let reste = l.quantite;
+          const dispo = await tx
+            .select()
+            .from(lots)
+            .where(and(eq(lots.produitId, l.produitId), gt(lots.quantiteRestante, 0)))
+            .orderBy(asc(lots.expireLe))
+            .for('update');
+          for (const lot of dispo) {
+            if (reste <= 0) break;
+            const pris = Math.min(reste, lot.quantiteRestante);
+            await tx
+              .update(lots)
+              .set({ quantiteRestante: lot.quantiteRestante - pris })
+              .where(eq(lots.id, lot.id));
+            reste -= pris;
+          }
+        }
+      }
+      return apres;
+    });
+  }
+}
+
+@Controller('commandes')
+export class CommandesController {
+  constructor(@Inject(CommandesService) private readonly service: CommandesService) {}
+
+  /** Public : un client passe commande depuis le site. */
+  @Post()
+  creer(@Body(new ZodPipe(nouvelleCommandeSchema)) d: NouvelleCommande) {
+    return this.service.creer(d);
+  }
+
+  @Get()
+  @UseGuards(AdminGuard)
+  lister(@Query('date') date?: string) {
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Date AAAA-MM-JJ attendue');
+    return this.service.lister(date);
+  }
+
+  @Patch(':id')
+  @UseGuards(AdminGuard)
+  changerStatut(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(new ZodPipe(statutSchema)) d: z.infer<typeof statutSchema>,
+  ) {
+    return this.service.changerStatut(id, d);
+  }
+}

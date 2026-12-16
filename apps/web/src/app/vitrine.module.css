@@ -1,0 +1,17 @@
+.entete { background: #fff; border-bottom: 1px solid var(--bord); position: sticky; top: 0; z-index: 10; }
+.barre { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 10px; padding-bottom: 10px; }
+.logo { color: var(--bleu); font-size: 1.2em; }
+.nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.nav a:not(:global(.bouton)) { text-decoration: none; font-weight: 500; }
+.hero { background: linear-gradient(180deg, var(--bleu-clair), var(--creme)); padding: 56px 0; margin-bottom: 32px; }
+.hero h1 { font-size: clamp(1.8rem, 5vw, 2.8rem); color: var(--bleu-fonce); max-width: 18ch; margin-top: 12px; }
+.hero p { max-width: 55ch; font-size: 1.1em; }
+.actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+.nomProduit { margin: 10px 0 0; }
+.prix { font-size: 1.3em; font-weight: 700; color: var(--bleu); }
+.abonnement { background: var(--bleu); color: #fff; border: 0; }
+.abonnement :global(.bouton) { background: #fff; color: var(--bleu); }
+.pied { background: var(--bleu-fonce); color: #fff; padding: 28px 0; }
+@media (max-width: 640px) {
+  .nav a:not(:global(.bouton)) { display: none; }
+}
