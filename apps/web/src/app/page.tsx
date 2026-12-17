@@ -145,6 +145,7 @@ export default async function Vitrine() {
           <p className={styles.lienGestion}>
             <Link href="/portail">Espace grand client</Link> · <Link href="/fournisseur">Espace fournisseur</Link> · <Link href="/gestion">Espace gestion</Link>
           </p>
+          <p className={styles.copyright}>Copyright © {new Date().getFullYear()} MBS&amp;MLD Consulting</p>
         </div>
       </footer>
       <Apparition />

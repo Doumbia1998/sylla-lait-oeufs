@@ -53,3 +53,5 @@
 .premierPlan { padding-top: 28px; padding-bottom: 12px; }
 .premierPlan h2 { font-size: clamp(1.6rem, 3.4vw, 2.5rem); line-height: 1.15; }
 @media (max-width: 860px) { .premierPlan { padding-top: 8px; } }
+
+.copyright { margin: 14px 0 0; font-size: 0.85em; opacity: 0.75; }
