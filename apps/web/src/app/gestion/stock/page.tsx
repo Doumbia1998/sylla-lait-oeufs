@@ -8,6 +8,7 @@ type LigneLot = {
   lot: { id: number; code: string; quantiteInitiale: number; quantiteRestante: number; collecteLe: string; expireLe: string; fournisseur: string | null };
   produit: Produit;
 };
+type Fournisseur = { id: number; nom: string; actif: boolean; derniersPrix: Record<string, number> };
 type StockProduit = { produitId: number; nom: string; format: string; quantite: number; seuilAlerte: number };
 
 function uniteDe(p?: Produit) {
@@ -25,6 +26,9 @@ export default function Stock() {
   const [produitId, setProduitId] = useState<number>(0);
   const [quantite, setQuantite] = useState('');
   const [fournisseur, setFournisseur] = useState('');
+  const [fournisseurs, setFournisseurs] = useState<Fournisseur[]>([]);
+  const [fournisseurId, setFournisseurId] = useState<number | ''>('');
+  const [prixAchat, setPrixAchat] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -35,8 +39,16 @@ export default function Stock() {
 
   useEffect(() => {
     apiGestion<Produit[]>('/produits/gestion').then((p) => { setProduits(p); setProduitId(p[0]?.id ?? 0); });
+    apiGestion<Fournisseur[]>('/fournisseurs').then((f) => setFournisseurs(f.filter((x) => x.actif))).catch(() => {});
     charger();
   }, [charger]);
+
+  // Proposer le dernier prix d'achat de ce fournisseur pour ce produit.
+  useEffect(() => {
+    const f = fournisseurs.find((x) => x.id === fournisseurId);
+    const dernier = f?.derniersPrix[String(produitId)];
+    setPrixAchat(dernier != null ? String(dernier) : '');
+  }, [fournisseurId, produitId, fournisseurs]);
 
   async function saisir(e: React.FormEvent) {
     e.preventDefault();
@@ -53,7 +65,13 @@ export default function Stock() {
     try {
       const lot = await apiGestion<{ code: string }>('/stock/collectes', {
         method: 'POST',
-        body: JSON.stringify({ produitId, quantite: Number(quantite), fournisseur: fournisseur || undefined }),
+        body: JSON.stringify({
+          produitId,
+          quantite: Number(quantite),
+          fournisseurId: fournisseurId || undefined,
+          fournisseur: fournisseurId ? undefined : fournisseur || undefined,
+          prixAchatFcfa: prixAchat ? Number(prixAchat) : undefined,
+        }),
       });
       setMessage(`Ajouté au stock : ${quantite} (lot ${lot.code}).`);
       setQuantite('');
@@ -84,8 +102,19 @@ export default function Stock() {
           </select>
           <label htmlFor="qte">Quantité reçue ({uniteDe(produits.find((p) => p.id === produitId))})</label>
           <input id="qte" type="number" inputMode="numeric" min={1} step={1} required value={quantite} onChange={(e) => setQuantite(e.target.value)} />
-          <label htmlFor="fournisseur">Ferme ou fournisseur (facultatif)</label>
-          <input id="fournisseur" value={fournisseur} onChange={(e) => setFournisseur(e.target.value)} />
+          <label htmlFor="fournisseurId">Fournisseur</label>
+          <select id="fournisseurId" value={fournisseurId} onChange={(e) => setFournisseurId(e.target.value ? Number(e.target.value) : '')}>
+            <option value="">Aucun / autre</option>
+            {fournisseurs.map((f) => <option key={f.id} value={f.id}>{f.nom}</option>)}
+          </select>
+          {fournisseurId === '' && (
+            <>
+              <label htmlFor="fournisseur">Nom de la ferme (facultatif)</label>
+              <input id="fournisseur" value={fournisseur} onChange={(e) => setFournisseur(e.target.value)} />
+            </>
+          )}
+          <label htmlFor="prixAchat">Prix d&apos;achat d&apos;une unité (FCFA{fournisseurId ? ', payé au fournisseur après la vente' : ', facultatif'})</label>
+          <input id="prixAchat" inputMode="numeric" value={prixAchat} required={fournisseurId !== ''} onChange={(e) => setPrixAchat(e.target.value.replace(/\D/g, ''))} />
           {message && <p role="status">{message}</p>}
           {erreur && <p className="erreur" role="alert">{erreur}</p>}
           <button className="bouton" style={{ marginTop: 16 }}>Ajouter au stock</button>

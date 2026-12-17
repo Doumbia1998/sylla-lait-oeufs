@@ -164,6 +164,39 @@ export const lignesCommande = pgTable('lignes_commande', {
   coutUnitaireFcfa: integer('cout_unitaire_fcfa').notNull().default(0),
 });
 
+/** Fermes et aviculteurs qui livrent le lait et les œufs. Payés après la vente. */
+export const fournisseurs = pgTable('fournisseurs', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull(),
+  telephone: text('telephone').notNull().unique(),
+  localite: text('localite'),
+  actif: boolean('actif').notNull().default(true),
+  /** Connexion au portail fournisseur. */
+  identifiant: text('identifiant').unique(),
+  motDePasseHash: text('mot_de_passe_hash'),
+  portailActif: boolean('portail_actif').notNull().default(false),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Argent versé par la ferme à un fournisseur. */
+export const paiementsFournisseurs = pgTable(
+  'paiements_fournisseurs',
+  {
+    id: serial('id').primaryKey(),
+    fournisseurId: integer('fournisseur_id')
+      .notNull()
+      .references(() => fournisseurs.id),
+    montantFcfa: integer('montant_fcfa').notNull(),
+    mode: modeReglement('mode').notNull(),
+    reference: text('reference'),
+    payeLe: date('paye_le').notNull(),
+    note: text('note'),
+    enregistrePar: text('enregistre_par'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('paiements_fournisseurs_idx').on(t.fournisseurId)],
+);
+
 /** Un lot = une collecte ou une production (ex. 14 L de lait collectés à 6 h). */
 export const lots = pgTable(
   'lots',
@@ -178,6 +211,9 @@ export const lots = pgTable(
     collecteLe: timestamp('collecte_le', { withTimezone: true }).notNull().defaultNow(),
     expireLe: timestamp('expire_le', { withTimezone: true }).notNull(),
     fournisseur: text('fournisseur'),
+    fournisseurId: integer('fournisseur_id').references(() => fournisseurs.id),
+    /** Prix d'achat d'une unité à ce fournisseur, pour ce lot (le prix peut changer). */
+    prixAchatFcfa: integer('prix_achat_fcfa'),
   },
   (t) => [index('lots_expire_idx').on(t.expireLe)],
 );

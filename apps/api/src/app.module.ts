@@ -4,6 +4,7 @@ import { Pool } from 'pg';
 import { AssistantController, AssistantService } from './assistant/assistant';
 import { AdminGuard, AuthController, ConnecteGuard, MoiController } from './auth/auth';
 import { ClientGuard, GrandsClientsController, GrandsClientsService, PortailController } from './grands-clients/grands-clients';
+import { FournisseurGuard, FournisseursController, FournisseursService, PortailFournisseurController } from './fournisseurs/fournisseurs';
 import { NotificationsController, NotificationsService } from './notifications/notifications';
 import { UtilisateursController, UtilisateursService } from './utilisateurs/utilisateurs';
 import { CommandesController, CommandesService } from './commandes/commandes';
@@ -34,6 +35,8 @@ export class AppModule implements OnApplicationShutdown {
         NotificationsController,
         GrandsClientsController,
         PortailController,
+        FournisseursController,
+        PortailFournisseurController,
         ProduitsController,
         CommandesController,
         StockController,
@@ -51,6 +54,8 @@ export class AppModule implements OnApplicationShutdown {
         NotificationsService,
         GrandsClientsService,
         ClientGuard,
+        FournisseursService,
+        FournisseurGuard,
         ProduitsService,
         CommandesService,
         StockService,

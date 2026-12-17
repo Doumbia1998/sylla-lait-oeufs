@@ -12,6 +12,7 @@ const MENU = [
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/grands-clients', label: 'Grands clients' },
   { href: '/gestion/stock', label: 'Stock et lots' },
+  { href: '/gestion/fournisseurs', label: 'Fournisseurs' },
   { href: '/gestion/pertes', label: 'Pertes' },
   { href: '/gestion/assistant', label: 'Assistant IA' },
   { href: '/gestion/produits', label: 'Produits et prix', admin: true },

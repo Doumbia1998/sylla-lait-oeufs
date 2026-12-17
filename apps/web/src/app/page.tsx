@@ -130,7 +130,7 @@ export default async function Vitrine() {
           <br />
           Des produits frais, savoureux et de qualité
           <p className={styles.lienGestion}>
-            <Link href="/portail">Espace grand client</Link> · <Link href="/gestion">Espace gestion</Link>
+            <Link href="/portail">Espace grand client</Link> · <Link href="/fournisseur">Espace fournisseur</Link> · <Link href="/gestion">Espace gestion</Link>
           </p>
         </div>
       </footer>
