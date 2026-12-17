@@ -49,10 +49,13 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
       if (col === 0 && i > 0) doc.y += 58;
       const x = MARGE + col * (lc + ecart);
       const y = doc.y;
-      doc.roundedRect(x, y, lc, 50, 6).fillAndStroke('#fff', BORD);
-      doc.fillColor(GRIS).font('Helvetica').fontSize(8.5).text(propre(k.libelle), x + 10, y + 9, { width: lc - 20, lineBreak: false, ellipsis: true });
+      const teinte = k.accent === 'rouge' ? ROUGE : k.accent === 'vert' ? VERT : BLEU;
+      // Le premier chiffre est mis en avant (case colorée), comme dans l'application.
+      if (i === 0) doc.roundedRect(x, y, lc, 50, 8).fill(teinte);
+      else doc.roundedRect(x, y, lc, 50, 8).fillAndStroke('#fff', BORD);
+      doc.fillColor(i === 0 ? '#e8edf9' : GRIS).font('Helvetica').fontSize(8.5).text(propre(k.libelle), x + 10, y + 9, { width: lc - 20, lineBreak: false, ellipsis: true });
       doc
-        .fillColor(k.accent === 'rouge' ? ROUGE : k.accent === 'vert' ? VERT : BLEU)
+        .fillColor(i === 0 ? '#fff' : k.accent ? teinte : '#1a1f2b')
         .font('Helvetica-Bold')
         .fontSize(14)
           .text(k.type === 'fcfa' ? fcfaTexte(k.valeur) : k.type === 'pourcent' ? propre(pourcentTexte(k.valeur)) : k.valeur.toLocaleString('fr-FR').replace(/\u202f/g, ' '), x + 10, y + 25, { width: lc - 20, lineBreak: false });
@@ -72,6 +75,8 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
     const n = doc.bufferedPageRange().count;
     for (let i = 0; i < n; i++) {
       doc.switchToPage(i);
+      // Sans cela, écrire sous la marge du bas créerait une page vide de plus.
+      doc.page.margins.bottom = 0;
       const y = doc.page.height - MARGE + 6;
       doc.fillColor(GRIS).font('Helvetica').fontSize(8);
       doc.text(`Sylla Ferme · ${propre(r.titre)} · édité le ${propre(edite)}`, MARGE, y, { width: largeur, align: 'left', lineBreak: false });
@@ -82,7 +87,7 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
 }
 
 function tableau(doc: PDFKit.PDFDocument, s: Section, largeur: number, bas: () => number) {
-  const poids = s.colonnes.map((c) => (c.type === 'texte' ? 2.2 : c.type === 'fcfa' ? 1.45 : c.type === 'date' ? 1.15 : c.type === 'pourcent' ? 0.95 : 1.1));
+  const poids = s.colonnes.map((c) => (c.type === 'texte' ? 2.2 : c.type === 'fcfa' ? 1.45 : c.type === 'date' ? 1.15 : c.type === 'pourcent' ? 0.95 : 1.3));
   const totalPoids = poids.reduce((a, b) => a + b, 0);
   const larg = poids.map((p) => (p / totalPoids) * largeur);
   const pad = 5;

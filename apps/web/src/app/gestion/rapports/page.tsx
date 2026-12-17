@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, jeton } from '@/lib/api-gestion';
+import { ApercuPdf } from '@/components/ApercuPdf';
 import { fcfa } from '@/lib/format';
 import styles from './rapports.module.css';
 
@@ -37,6 +38,31 @@ function cellule(v: Cellule, t: TypeColonne) {
   return v;
 }
 
+function Icone({ type }: { type: 'fcfa' | 'nombre' | 'pourcent' }) {
+  const p = { width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
+  if (type === 'pourcent')
+    return (
+      <svg {...p}>
+        <line x1="19" y1="5" x2="5" y2="19" />
+        <circle cx="6.5" cy="6.5" r="2.5" />
+        <circle cx="17.5" cy="17.5" r="2.5" />
+      </svg>
+    );
+  if (type === 'nombre')
+    return (
+      <svg {...p}>
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+      </svg>
+    );
+  return (
+    <svg {...p}>
+      <rect x="2" y="6" width="20" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 12h.01M18 12h.01" />
+    </svg>
+  );
+}
+
 /** Rapports avec filtre de dates, affichés à l'écran et téléchargeables en PDF. */
 export default function Rapports() {
   const [type, setType] = useState<(typeof RAPPORTS)[number]['id']>('ventes');
@@ -44,7 +70,9 @@ export default function Rapports() {
   const [au, setAu] = useState(aujourdhui);
   const [rapport, setRapport] = useState<Rapport | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [pdfEnCours, setPdfEnCours] = useState(false);
+  const [pdfEnCours, setPdfEnCours] = useState<false | 'apercu' | 'telecharger' | 'partager'>(false);
+  const [apercu, setApercu] = useState<Blob | null>(null);
+  const nomFichier = `sylla-ferme_${type}_${du}${au !== du ? `_au_${au}` : ''}.pdf`;
 
   const charger = useCallback(() => {
     setErreur(null);
@@ -70,27 +98,37 @@ export default function Rapports() {
     setAu(j);
   }
 
-  async function telechargerPdf(partager: boolean) {
-    setPdfEnCours(true);
+  async function chargerPdf() {
+    const r = await fetch(`/api/rapports/${type}/pdf?du=${du}&au=${au}`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
+    if (!r.ok) throw new Error('Le PDF n’a pas pu être préparé. Réessayez.');
+    return r.blob();
+  }
+
+  function enregistrer(blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nomFichier;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function partager(blob: Blob) {
+    const fichier = new File([blob], nomFichier, { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [fichier] })) await navigator.share({ files: [fichier], title: rapport?.titre ?? 'Rapport Sylla Ferme' });
+    else enregistrer(blob);
+  }
+
+  async function actionPdf(action: 'apercu' | 'telecharger' | 'partager', deja?: Blob) {
+    setPdfEnCours(action);
     setErreur(null);
     try {
-      const r = await fetch(`/api/rapports/${type}/pdf?du=${du}&au=${au}`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
-      if (!r.ok) throw new Error('Le PDF n’a pas pu être préparé. Réessayez.');
-      const blob = await r.blob();
-      const nom = `sylla-ferme_${type}_${du}${au !== du ? `_au_${au}` : ''}.pdf`;
-      const fichier = new File([blob], nom, { type: 'application/pdf' });
-      if (partager && navigator.canShare?.({ files: [fichier] })) {
-        await navigator.share({ files: [fichier], title: rapport?.titre ?? 'Rapport Sylla Ferme' });
-      } else {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = nom;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      }
+      const blob = deja ?? (await chargerPdf());
+      if (action === 'apercu') setApercu(blob);
+      else if (action === 'partager') await partager(blob);
+      else enregistrer(blob);
     } catch (e) {
       if (e instanceof Error && e.name !== 'AbortError') setErreur(e.message);
     } finally {
@@ -130,11 +168,14 @@ export default function Rapports() {
           <button onClick={() => raccourci('annee')}>Cette année</button>
         </div>
         <div className={styles.actions}>
-          <button className="bouton" onClick={() => telechargerPdf(false)} disabled={pdfEnCours || !rapport}>
-            {pdfEnCours ? 'Préparation…' : '⬇ Télécharger le PDF'}
+          <button className="bouton" onClick={() => actionPdf('apercu')} disabled={!!pdfEnCours || !rapport}>
+            {pdfEnCours === 'apercu' ? 'Préparation…' : '👁 Aperçu du PDF'}
+          </button>
+          <button className="bouton clair" onClick={() => actionPdf('telecharger')} disabled={!!pdfEnCours || !rapport}>
+            {pdfEnCours === 'telecharger' ? 'Préparation…' : '⬇ Télécharger'}
           </button>
           {peutPartager && (
-            <button className="bouton clair" onClick={() => telechargerPdf(true)} disabled={pdfEnCours || !rapport}>
+            <button className="bouton clair" onClick={() => actionPdf('partager')} disabled={!!pdfEnCours || !rapport}>
               Partager (WhatsApp…)
             </button>
           )}
@@ -142,6 +183,15 @@ export default function Rapports() {
       </div>
 
       {erreur && <p className="erreur" role="alert">{erreur}</p>}
+      {apercu && rapport && (
+        <ApercuPdf
+          pdf={apercu}
+          titre={`${rapport.titre} · ${rapport.du === rapport.au ? dateFr(rapport.du) : `${dateFr(rapport.du)} au ${dateFr(rapport.au)}`}`}
+          onFermer={() => setApercu(null)}
+          onTelecharger={() => enregistrer(apercu)}
+          onPartager={peutPartager ? () => actionPdf('partager', apercu) : undefined}
+        />
+      )}
 
       {rapport && (
         <>
@@ -149,9 +199,10 @@ export default function Rapports() {
             {rapport.titre} · {rapport.du === rapport.au ? `journée du ${dateFr(rapport.du)}` : `du ${dateFr(rapport.du)} au ${dateFr(rapport.au)}`}
           </p>
           <div className={styles.chiffres}>
-            {rapport.resume.map((k) => (
-              <div key={k.libelle} className={`${styles.chiffre} ${k.accent ? styles[k.accent] : ''}`}>
-                <span>{k.libelle}</span>
+            {rapport.resume.map((k, i) => (
+              <div key={k.libelle} className={`${styles.chiffre} ${i === 0 ? styles.principal : ''} ${k.accent ? styles[k.accent] : ''}`}>
+                <span className={styles.icone} aria-hidden="true"><Icone type={k.type} /></span>
+                <span className={styles.libelle}>{k.libelle}</span>
                 <strong>{k.type === 'fcfa' ? fcfa(k.valeur) : k.type === 'pourcent' ? pourcent(k.valeur) : k.valeur.toLocaleString('fr-FR')}</strong>
               </div>
             ))}

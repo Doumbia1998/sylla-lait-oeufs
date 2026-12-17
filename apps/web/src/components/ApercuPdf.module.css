@@ -1,0 +1,20 @@
+.fond { position: fixed; inset: 0; z-index: 100; background: #3a3f4b; display: flex; flex-direction: column; animation: ouvre 0.2s ease; }
+.barre {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  background: var(--bleu-fonce); color: #fff; padding: 10px 16px; box-shadow: 0 2px 10px rgb(0 0 0 / 0.3);
+}
+.titre { display: flex; flex-direction: column; min-width: 0; }
+.titre span { font-size: 0.85em; opacity: 0.85; }
+.boutons { display: flex; gap: 8px; align-items: center; }
+.boutons :global(.bouton) { min-height: 40px; padding: 8px 14px; }
+.fermer { background: rgba(255,255,255,.15); color: #fff; border: 0; width: 40px; height: 40px; border-radius: 10px; font-size: 1.1rem; cursor: pointer; }
+.zone { flex: 1; overflow: auto; padding: 16px 8px 40px; -webkit-overflow-scrolling: touch; }
+.pages { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.page { background: #fff; box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); border-radius: 2px; max-width: 100%; height: auto; }
+.info { color: #fff; text-align: center; margin-top: 40px; }
+@keyframes ouvre { from { opacity: 0; } to { opacity: 1; } }
+@media (max-width: 640px) {
+  .barre { padding: 8px 10px; }
+  .boutons { width: 100%; }
+  .boutons :global(.bouton) { flex: 1; }
+}
