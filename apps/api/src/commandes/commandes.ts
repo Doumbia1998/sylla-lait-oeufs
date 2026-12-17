@@ -14,9 +14,9 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, max, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
-import { ConnecteGuard, utilisateurDe } from '../auth/auth';
+import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { Config } from '../config';
 import { jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
@@ -181,12 +181,50 @@ export class CommandesService {
 
   async lister(date?: string) {
     const jour = date ?? jourActuel(this.config.TZ_ENTREPRISE);
+    return this.listerOu(eq(commandes.dateLivraison, jour));
+  }
+
+  /** Nouvelles commandes : pas encore de livreur et pas encore parties, toutes dates confondues. */
+  aAttribuer() {
+    return this.listerOu(and(eq(commandes.statut, 'a_preparer'), isNull(commandes.livreurId))!);
+  }
+
+  /**
+   * Compteur pour la cloche de la Gestion.
+   * Équipe : commandes à attribuer et n° de la dernière commande (pour sonner quand il y en a une nouvelle).
+   * Livreur : ses livraisons du jour (et en retard) pas encore faites.
+   */
+  async compteur(utilisateurId: number, role: string) {
+    if (role === 'livreur') {
+      const [l] = await this.db.select({ id: livreurs.id }).from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
+      if (!l) return { nombre: 0, derniereId: 0 };
+      const [r] = await this.db
+        .select({ n: sql<number>`count(*)::int`, d: max(commandes.id) })
+        .from(commandes)
+        .where(
+          and(
+            eq(commandes.livreurId, l.id),
+            inArray(commandes.statut, ['a_preparer', 'en_route']),
+            lte(commandes.dateLivraison, jourActuel(this.config.TZ_ENTREPRISE)),
+          ),
+        );
+      return { nombre: r?.n ?? 0, derniereId: r?.d ?? 0 };
+    }
+    const [r] = await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(commandes)
+      .where(and(eq(commandes.statut, 'a_preparer'), isNull(commandes.livreurId)));
+    const [d] = await this.db.select({ d: max(commandes.id) }).from(commandes);
+    return { nombre: r?.n ?? 0, derniereId: d?.d ?? 0 };
+  }
+
+  private async listerOu(filtre: SQL) {
     const liste = await this.db
       .select({ commande: commandes, client: clients, livreur: { id: livreurs.id, nom: livreurs.nom, type: livreurs.type } })
       .from(commandes)
       .innerJoin(clients, eq(clients.id, commandes.clientId))
       .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
-      .where(eq(commandes.dateLivraison, jour))
+      .where(filtre)
       .orderBy(desc(commandes.creeLe));
     if (liste.length === 0) return [];
     const lignes = await this.db
@@ -291,6 +329,19 @@ export class CommandesController {
   lister(@Query('date') date?: string) {
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Date AAAA-MM-JJ attendue');
     return this.service.lister(date);
+  }
+
+  @Get('a-attribuer')
+  @UseGuards(ConnecteGuard)
+  aAttribuer() {
+    return this.service.aAttribuer();
+  }
+
+  @Get('compteur')
+  @UseGuards(EquipeGuard)
+  compteur(@Req() req: unknown) {
+    const u = utilisateurDe(req);
+    return this.service.compteur(u.id, u.role);
   }
 
   @Patch(':id')

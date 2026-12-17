@@ -24,6 +24,7 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
   - rapports marges (coût d'achat : coût du produit ou prix d'achat moyen des lots) et clients potentiels (meilleurs, nouveaux, candidats grands clients, à relancer après 30 jours) ;
   - stock : le site affiche Disponible / Plus que N / Épuisé, refuse une commande plus grande que le stock (stock des lots non expirés moins commandes pas encore livrées ; réglage dans « Produits et prix ») et propose « Me prévenir » : notification au client quand un lot de ce produit est saisi ;
   - page d'accueil : diaporama animé (affiches, œufs, livraison) et apparition des blocs au défilement ;
+  - cloche des nouvelles commandes : nombre en rouge (cloche, menu, icône de l'application), son et message quand une commande arrive pendant que la Gestion est ouverte ; section « Nouvelles commandes à attribuer » (toutes dates) dans Commandes ; le livreur voit le nombre de ses livraisons à faire et touche « ✓ Livrée » ;
   - affichage téléphone : barre du haut avec menu qui glisse, tableaux affichés en cartes ;
   - grands clients et livraison : chaque grand client a un quartier de livraison (frais du quartier) et, si besoin, un seuil « livraison offerte dès N unités ». Les frais sont payés au livreur à la réception et ne s'ajoutent pas au crédit. Les pertes ne sont jamais dues au fournisseur ;
   - produits et prix : prix de vente, coût d'achat, produit visible ou caché ;

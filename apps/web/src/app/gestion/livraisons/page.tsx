@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useCompteur } from '../Cloche';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
 
@@ -29,6 +30,7 @@ const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Ba
 
 export default function MesLivraisons() {
   const [jour, setJour] = useState(aujourdhui);
+  const { rafraichir } = useCompteur();
   const [d, setD] = useState<Donnees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
@@ -51,6 +53,7 @@ export default function MesLivraisons() {
     try {
       await apiGestion(`/mes-livraisons/${l.id}`, { method: 'PATCH', body: JSON.stringify({ statut, encaisseFcfa }) });
       charger();
+      rafraichir();
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     }
@@ -92,7 +95,7 @@ export default function MesLivraisons() {
             {(l.statut === 'a_preparer' || l.statut === 'en_route') && (
               <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
                 {l.statut === 'a_preparer' && <button className="bouton clair" onClick={() => maj(l, 'en_route')}>Je pars</button>}
-                <button className="bouton" onClick={() => maj(l, 'livree')}>Livrée</button>
+                <button className="bouton vert" onClick={() => maj(l, 'livree')}>✓ Livrée</button>
               </div>
             )}
           </div>

@@ -5,6 +5,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { deconnecter, jeton, Utilisateur, utilisateurConnecte } from '@/lib/api-gestion';
 import { BoutonNotifications } from './Notifications';
+import { Cloche, FournisseurCompteur, PastilleMenu } from './Cloche';
 import styles from './gestion.module.css';
 
 const MENU = [
@@ -46,27 +47,36 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   const liens = moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin');
   const titrePage = liens.find((m) => m.href === chemin)?.label ?? 'Gestion';
 
+  const estLivreur = moi?.role === 'livreur';
+  const lienCompte = estLivreur ? '/gestion/livraisons' : '/gestion/commandes';
+
   return (
+    <FournisseurCompteur livreur={estLivreur}>
     <div className={styles.cadre}>
       <header className={styles.barre}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icones/marque.svg" alt="" width={34} height={34} />
         <span className={styles.page}>{titrePage}</span>
+        <Cloche livreur={estLivreur} />
         <button className={styles.burger} onClick={() => setOuvert(true)} aria-expanded={ouvert} aria-controls="menu-gestion">☰ Menu</button>
       </header>
       {ouvert && <div className={styles.voile} onClick={() => setOuvert(false)} />}
       <aside id="menu-gestion" className={`${styles.menu} ${ouvert ? styles.ouvert : ''}`}>
-        <strong className={styles.titre}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/icones/marque.svg" alt="" width={40} height={40} />
-          <span>
-            Sylla Ferme <small>Lait et Œufs · Gestion</small>
-          </span>
-        </strong>
+        <div className={styles.enteteMenu}>
+          <strong className={styles.titre}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icones/marque.svg" alt="" width={40} height={40} />
+            <span>
+              Sylla Ferme <small>Lait et Œufs · Gestion</small>
+            </span>
+          </strong>
+          <Cloche livreur={estLivreur} />
+        </div>
         <nav>
           {liens.map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>
               {m.label}
+              {m.href === lienCompte && <PastilleMenu />}
             </Link>
           ))}
         </nav>
@@ -80,5 +90,6 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
       </aside>
       <main className={styles.contenu}>{children}</main>
     </div>
+    </FournisseurCompteur>
   );
 }

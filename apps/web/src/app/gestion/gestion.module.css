@@ -35,3 +35,35 @@
   .contenu { padding: 16px 12px 80px; }
   .notifs { margin-top: 8px; }
 }
+
+/* Cloche des nouvelles commandes */
+.cloche {
+  position: relative; display: inline-grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;
+  color: #fff; background: rgba(255, 255, 255, 0.12); flex: none; text-decoration: none;
+}
+.cloche:hover { background: rgba(255, 255, 255, 0.22); color: #fff; }
+.sonne svg { animation: balance 2.4s ease-in-out infinite; transform-origin: 50% 10%; }
+.compte {
+  position: absolute; top: -5px; right: -5px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px;
+  background: #e53935; color: #fff; font-size: 0.75rem; font-weight: 800; display: grid; place-items: center;
+  border: 2px solid var(--bleu-fonce); box-shadow: 0 2px 6px rgb(0 0 0 / 0.3);
+}
+.pastilleMenu {
+  margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #e53935; color: #fff;
+  font-size: 0.78rem; font-weight: 800; display: inline-grid; place-items: center;
+}
+.menu nav a { display: flex; align-items: center; gap: 8px; }
+.enteteMenu { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.toast {
+  position: fixed; z-index: 120; right: 18px; bottom: 18px; max-width: 360px; display: flex; gap: 12px; align-items: flex-start;
+  background: #fff; color: var(--texte); text-decoration: none; padding: 14px 16px; border-radius: 14px;
+  border-left: 5px solid #e53935; box-shadow: 0 12px 32px rgb(0 0 0 / 0.25); animation: arrive 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.toast:hover { color: var(--texte); }
+.toastIcone { font-size: 1.5rem; animation: balance 1s ease-in-out 3; }
+@keyframes balance { 0%, 100% { transform: rotate(0); } 10% { transform: rotate(14deg); } 20% { transform: rotate(-12deg); } 30% { transform: rotate(8deg); } 40% { transform: rotate(-4deg); } 50% { transform: rotate(0); } }
+@keyframes arrive { from { opacity: 0; transform: translateY(20px); } to { opacity: 1; transform: none; } }
+@media (max-width: 760px) {
+  .toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
+  .enteteMenu .cloche { display: none; }
+}
