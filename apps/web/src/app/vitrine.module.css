@@ -1,6 +1,9 @@
 .entete { background: #fff; border-bottom: 1px solid var(--bord); position: sticky; top: 0; z-index: 10; }
 .barre { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 10px; padding-bottom: 10px; }
-.logo { color: var(--bleu); font-size: 1.2em; }
+.logo { color: var(--bleu); font-size: 1.2em; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.marque { border-radius: 9px; display: block; }
+.lienGestion { margin: 14px 0 0; font-size: 0.9em; }
+.lienGestion a { color: #c7d2fe; }
 .activite { color: var(--vert); font-weight: 600; font-size: 0.85em; margin-left: 4px; }
 .nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .nav a:not(:global(.bouton)) { text-decoration: none; font-weight: 500; }

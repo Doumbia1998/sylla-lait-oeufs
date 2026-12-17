@@ -16,6 +16,8 @@ export default async function Vitrine() {
       <header className={styles.entete}>
         <div className={`conteneur ${styles.barre}`}>
           <strong className={styles.logo}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/icones/marque.svg" alt="" width={36} height={36} className={styles.marque} />
             {ENTREPRISE.nom} <span className={styles.activite}>{ENTREPRISE.activite}</span>
           </strong>
           <nav className={styles.nav}>
@@ -127,6 +129,9 @@ export default async function Vitrine() {
           <strong>{ENTREPRISE.nom} - {ENTREPRISE.activite}</strong> · {ENTREPRISE.slogan}
           <br />
           Des produits frais, savoureux et de qualité
+          <p className={styles.lienGestion}>
+            <Link href="/gestion">Espace gestion</Link>
+          </p>
         </div>
       </footer>
     </>

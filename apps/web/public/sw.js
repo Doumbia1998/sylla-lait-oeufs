@@ -1,6 +1,6 @@
 // Service worker : rend le site installable et affiche une page de secours
 // quand il n'y a pas de réseau. Les données (/api) ne sont jamais mises en cache.
-const CACHE = 'sylla-v1';
+const CACHE = 'sylla-v2';
 const HORS_LIGNE = '/hors-ligne.html';
 
 self.addEventListener('install', (e) => {

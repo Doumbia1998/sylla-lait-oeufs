@@ -6,7 +6,13 @@ export const metadata: Metadata = {
   title: 'Sylla Ferme - Lait et Œufs',
   description: 'Lait frais, fenê sucré ou nature et œufs frais, livrés chaque matin. Commandez en ligne ou sur WhatsApp.',
   manifest: '/manifest.webmanifest',
-  icons: { icon: '/icones/icone-ferme-192.png', apple: '/icones/apple-icone-ferme.png' },
+  icons: {
+    icon: [
+      { url: '/icones/marque.svg', type: 'image/svg+xml' },
+      { url: '/icones/favicon-48.png', sizes: '48x48', type: 'image/png' },
+    ],
+    apple: '/icones/apple-icone-ferme.png',
+  },
   appleWebApp: { capable: true, title: 'Sylla Ferme', statusBarStyle: 'default' },
 };
 

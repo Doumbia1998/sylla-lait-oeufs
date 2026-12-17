@@ -11,6 +11,7 @@ const MENU = [
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/pertes', label: 'Pertes' },
+  { href: '/gestion/produits', label: 'Produits et prix' },
   { href: '/gestion/assistant', label: 'Assistant IA' },
 ];
 
@@ -31,7 +32,13 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   return (
     <div className={styles.cadre}>
       <aside className={styles.menu}>
-        <strong className={styles.titre}>Sylla Ferme <span>Lait et Œufs · Gestion</span></strong>
+        <strong className={styles.titre}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/icones/marque.svg" alt="" width={40} height={40} />
+          <span>
+            Sylla Ferme <small>Lait et Œufs · Gestion</small>
+          </span>
+        </strong>
         <nav>
           {MENU.map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>

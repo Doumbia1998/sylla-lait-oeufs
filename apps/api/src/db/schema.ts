@@ -33,7 +33,7 @@ export const produits = pgTable('produits', {
   categorie: categorieProduit('categorie').notNull(),
   nom: text('nom').notNull(),
   format: text('format').notNull(),
-  /** Prix de vente. null = prix pas encore fixé (affiché « [PRIX] »). */
+  /** Prix de vente. null = prix pas encore fixé (affiché « Prix sur demande »). */
   prixFcfa: integer('prix_fcfa'),
   /** Coût de revient d'une unité, pour calculer les marges. */
   coutFcfa: integer('cout_fcfa').notNull().default(0),
