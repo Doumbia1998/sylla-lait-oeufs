@@ -14,7 +14,8 @@ function uniteDe(p?: Produit) {
   if (!p) return 'nombre';
   if (/plateau/i.test(p.format)) return 'nombre de plateaux';
   if (/bidon/i.test(p.format)) return 'nombre de bidons';
-  return `nombre de ${p.format}`;
+  if (/bouteille/i.test(p.format)) return 'nombre de bouteilles';
+  return `nombre d'unités de ${p.format}`;
 }
 
 export default function Stock() {
