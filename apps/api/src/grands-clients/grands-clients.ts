@@ -27,7 +27,7 @@ import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, produits, reglements } from '../db/schema';
+import { clients, commandes, lignesCommande, produits, reglements, zones } from '../db/schema';
 import { Echeance, releve, situationCompte } from './compte';
 
 const telephone = z
@@ -41,6 +41,8 @@ const identifiant = z
   .regex(/^[a-z0-9._-]{3,30}$/, "L'identifiant : 3 à 30 lettres sans accent, chiffres, point ou tiret");
 const echeance = z.enum(['jour', 'semaine', 'mois']);
 const plafond = z.number().int().positive().nullable();
+const zoneId = z.number().int().positive().nullable();
+const seuilGratuite = z.number().int().positive('Le nombre d\'unités doit être positif').nullable();
 
 export const nouveauGrandClientSchema = z.object({
   nom: z.string().trim().min(2).max(100),
@@ -50,12 +52,16 @@ export const nouveauGrandClientSchema = z.object({
   motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200),
   echeance: echeance.default('semaine'),
   plafondFcfa: plafond.default(null),
+  zoneId: zoneId.default(null),
+  livraisonGratuiteDes: seuilGratuite.default(null),
 });
 export const modifGrandClientSchema = z.object({
   nom: z.string().trim().min(2).max(100).optional(),
   quartier: z.string().trim().max(100).optional(),
   echeance: echeance.optional(),
   plafondFcfa: plafond.optional(),
+  zoneId: zoneId.optional(),
+  livraisonGratuiteDes: seuilGratuite.optional(),
   portailActif: z.boolean().optional(),
   motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200).optional(),
 });
@@ -99,6 +105,8 @@ const infosClient = {
   identifiant: clients.identifiant,
   echeance: clients.echeance,
   plafondFcfa: clients.plafondFcfa,
+  zoneId: clients.zoneId,
+  livraisonGratuiteDes: clients.livraisonGratuiteDes,
   portailActif: clients.portailActif,
 };
 
@@ -185,7 +193,22 @@ export class GrandsClientsService {
     };
   }
 
+  private async verifierZone(id: number | null | undefined) {
+    if (id == null) return;
+    const [z] = await this.db.select({ id: zones.id }).from(zones).where(eq(zones.id, id));
+    if (!z) throw new BadRequestException('Quartier de livraison introuvable');
+  }
+
+  /** Frais du quartier du client et seuil de gratuité, pour l'afficher sur le portail. */
+  async livraison(id: number) {
+    const c = await this.client(id);
+    if (c.zoneId == null) return { quartier: null, fraisFcfa: 0, gratuiteDes: c.livraisonGratuiteDes };
+    const [z] = await this.db.select().from(zones).where(eq(zones.id, c.zoneId));
+    return { quartier: z?.nom ?? null, fraisFcfa: z?.actif ? z.fraisFcfa : 0, gratuiteDes: c.livraisonGratuiteDes };
+  }
+
   async creer(d: z.infer<typeof nouveauGrandClientSchema>) {
+    await this.verifierZone(d.zoneId);
     const [pris] = await this.db.select({ id: clients.id }).from(clients).where(eq(clients.identifiant, d.identifiant));
     const [existant] = await this.db.select().from(clients).where(eq(clients.telephone, d.telephone));
     if (pris && pris.id !== existant?.id) throw new ConflictException(`L'identifiant « ${d.identifiant} » est déjà pris`);
@@ -195,6 +218,8 @@ export class GrandsClientsService {
       grandClient: true,
       echeance: d.echeance,
       plafondFcfa: d.plafondFcfa,
+      zoneId: d.zoneId,
+      livraisonGratuiteDes: d.livraisonGratuiteDes,
       identifiant: d.identifiant,
       motDePasseHash: await hacherMotDePasse(d.motDePasse),
       portailActif: true,
@@ -208,6 +233,7 @@ export class GrandsClientsService {
 
   async modifier(id: number, d: z.infer<typeof modifGrandClientSchema>) {
     await this.client(id);
+    await this.verifierZone(d.zoneId);
     const { motDePasse, ...reste } = d;
     const champs = { ...reste, ...(motDePasse ? { motDePasseHash: await hacherMotDePasse(motDePasse) } : {}) };
     if (Object.keys(champs).length === 0) throw new BadRequestException('Rien à modifier');
@@ -252,6 +278,7 @@ export class GrandsClientsService {
       dateLivraison: c.dateLivraison,
       statut: c.statut,
       totalFcfa: c.totalFcfa,
+      fraisLivraisonFcfa: c.fraisLivraisonFcfa,
       modePaiement: c.modePaiement,
       creeLe: c.creeLe,
       lignes: lignes.filter((l) => l.commandeId === c.id).map(({ commandeId: _c, ...l }) => l),
@@ -264,6 +291,8 @@ export class GrandsClientsService {
       ...d,
       client: { nom: client.nom, telephone: client.telephone, quartier: client.quartier ?? undefined },
       modePaiement: 'credit',
+      zoneId: client.zoneId ?? undefined,
+      livraisonGratuiteDes: client.livraisonGratuiteDes,
       creditDisponibleFcfa: situation.creditDisponibleFcfa ?? undefined,
     });
   }
@@ -351,8 +380,9 @@ export class PortailController {
 
   @Get('compte')
   @UseGuards(ClientGuard)
-  compte(@Req() req: unknown) {
-    return this.service.releve(clientDe(req));
+  async compte(@Req() req: unknown) {
+    const [compte, livraison] = await Promise.all([this.service.releve(clientDe(req)), this.service.livraison(clientDe(req))]);
+    return { ...compte, livraison };
   }
 
   @Get('commandes')

@@ -43,6 +43,13 @@
       "when": 1797525076328,
       "tag": "0005_paye_a_la_livraison",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797525581339,
+      "tag": "0006_livraison_grands_clients",
+      "breakpoints": true
     }
   ]
 }

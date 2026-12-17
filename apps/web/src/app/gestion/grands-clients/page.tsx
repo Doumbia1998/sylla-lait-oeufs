@@ -13,9 +13,13 @@ type GrandClient = {
   identifiant: string | null;
   echeance: Echeance | null;
   plafondFcfa: number | null;
+  zoneId: number | null;
+  livraisonGratuiteDes: number | null;
   portailActif: boolean;
   situation: Situation;
 };
+
+type Zone = { id: number; nom: string; fraisFcfa: number; actif: boolean };
 
 const entier = (v: string) => v.replace(/\D/g, '');
 
@@ -23,17 +27,28 @@ const entier = (v: string) => v.replace(/\D/g, '');
 export default function GrandsClients() {
   const admin = utilisateurConnecte()?.role === 'admin';
   const [liste, setListe] = useState<GrandClient[] | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
   const [choisi, setChoisi] = useState<number | null>(null);
   const [lignes, setLignes] = useState<LigneReleve[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [nouveau, setNouveau] = useState({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine' as Echeance, plafond: '' });
+  const [nouveau, setNouveau] = useState({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine' as Echeance, plafond: '', zoneId: '', gratuiteDes: '' });
   const [reglement, setReglement] = useState({ montant: '', mode: 'especes', reference: '', recuLe: '' });
 
   const charger = useCallback(() => {
     apiGestion<GrandClient[]>('/grands-clients').then(setListe).catch((e) => setErreur(e.message));
   }, []);
   useEffect(charger, [charger]);
+  useEffect(() => {
+    apiGestion<Zone[]>('/zones/toutes').then(setZones).catch(() => {});
+  }, []);
+  const zoneDe = (id: number | null) => zones.find((z) => z.id === id);
+  function livraisonTexte(x: GrandClient) {
+    const z = zoneDe(x.zoneId);
+    if (!z) return 'Livraison : quartier non choisi (gratuite)';
+    const base = `Livraison ${z.nom} : ${fcfa(z.fraisFcfa)}`;
+    return x.livraisonGratuiteDes ? `${base}, offerte dès ${x.livraisonGratuiteDes} unités` : base;
+  }
   useEffect(() => {
     if (choisi == null) return;
     apiGestion<{ lignes: LigneReleve[] }>(`/grands-clients/${choisi}/releve`).then((r) => setLignes(r.lignes)).catch((e) => setErreur(e.message));
@@ -63,7 +78,9 @@ export default function GrandsClients() {
           body: JSON.stringify({
             nom: n.nom,
             telephone: n.telephone,
-            quartier: n.quartier || undefined,
+            quartier: n.quartier || zoneDe(n.zoneId ? Number(n.zoneId) : null)?.nom || undefined,
+            zoneId: n.zoneId ? Number(n.zoneId) : null,
+            livraisonGratuiteDes: n.gratuiteDes ? Number(n.gratuiteDes) : null,
             identifiant: n.identifiant,
             motDePasse: n.motDePasse,
             echeance: n.echeance,
@@ -72,7 +89,7 @@ export default function GrandsClients() {
         }),
       `Compte créé. ${n.nom} se connecte sur syllaferme.com/portail avec l'identifiant « ${n.identifiant.trim().toLowerCase()} ».`,
     );
-    if (fait) setNouveau({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine', plafond: '' });
+    if (fait) setNouveau({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine', plafond: '', zoneId: '', gratuiteDes: '' });
   }
 
   async function regler(e: React.FormEvent, c: GrandClient) {
@@ -140,6 +157,7 @@ export default function GrandsClients() {
                   <td className="doux">
                     {ECHEANCES.find((e) => e.id === x.echeance)?.label ?? '—'}
                     <br />Plafond : {x.plafondFcfa ? fcfa(x.plafondFcfa) : 'aucun'}
+                    <br />{livraisonTexte(x)}
                   </td>
                   <td>
                     <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>
@@ -181,6 +199,14 @@ export default function GrandsClients() {
                   const v = window.prompt('Plafond de crédit en FCFA (vide = aucun plafond) :', c.plafondFcfa ? String(c.plafondFcfa) : '');
                   if (v !== null) modifier(c, { plafondFcfa: v.trim() ? Number(entier(v)) : null }, 'Plafond changé.');
                 }}>Plafond</button>
+                <select aria-label="Quartier de livraison" value={c.zoneId ?? ''} onChange={(e) => modifier(c, { zoneId: e.target.value ? Number(e.target.value) : null }, 'Quartier de livraison changé.')}>
+                  <option value="">Quartier de livraison : aucun</option>
+                  {zones.map((z) => <option key={z.id} value={z.id}>{z.nom} ({fcfa(z.fraisFcfa)})</option>)}
+                </select>
+                <button type="button" className="bouton clair" onClick={() => {
+                  const v = window.prompt('Livraison offerte à partir de combien d\'unités commandées ? (vide = toujours payante)', c.livraisonGratuiteDes ? String(c.livraisonGratuiteDes) : '');
+                  if (v !== null) modifier(c, { livraisonGratuiteDes: v.trim() ? Number(entier(v)) : null }, 'Livraison offerte changée.');
+                }}>Livraison offerte</button>
                 <button type="button" className="bouton clair" onClick={() => {
                   const v = window.prompt(`Nouveau mot de passe du portail pour ${c.nom} (8 caractères ou plus) :`);
                   if (v) modifier(c, { motDePasse: v }, 'Mot de passe changé.');
@@ -244,6 +270,18 @@ export default function GrandsClients() {
               <input inputMode="numeric" value={nouveau.plafond} onChange={(e) => setNouveau({ ...nouveau, plafond: entier(e.target.value) })} placeholder="vide = aucun" />
             </label>
           </div>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <label style={{ flex: '1 1 200px' }}>Quartier de livraison (frais)
+              <select value={nouveau.zoneId} onChange={(e) => setNouveau({ ...nouveau, zoneId: e.target.value })}>
+                <option value="">Aucun (livraison gratuite)</option>
+                {zones.filter((z) => z.actif).map((z) => <option key={z.id} value={z.id}>{z.nom} : {fcfa(z.fraisFcfa)}</option>)}
+              </select>
+            </label>
+            <label style={{ flex: '1 1 200px' }}>Livraison offerte dès (unités)
+              <input inputMode="numeric" value={nouveau.gratuiteDes} onChange={(e) => setNouveau({ ...nouveau, gratuiteDes: entier(e.target.value) })} placeholder="vide = toujours payante" />
+            </label>
+          </div>
+          <p className="doux" style={{ margin: 0 }}>Les frais de livraison sont payés au livreur à la réception. Ils ne s&apos;ajoutent pas au crédit du client.</p>
           <div><button className="bouton">Créer le grand client</button></div>
         </form>
       )}

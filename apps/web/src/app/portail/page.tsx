@@ -11,12 +11,14 @@ type Compte = {
   client: { nom: string; echeance: Echeance | null; plafondFcfa: number | null };
   situation: Situation;
   lignes: LigneReleve[];
+  livraison?: { quartier: string | null; fraisFcfa: number; gratuiteDes: number | null };
 };
 type Commande = {
   id: number;
   dateLivraison: string;
   statut: 'a_preparer' | 'en_route' | 'livree' | 'annulee';
   totalFcfa: number;
+  fraisLivraisonFcfa?: number;
   lignes: { nom: string; format: string; quantite: number }[];
 };
 
@@ -60,6 +62,10 @@ export default function Portail() {
 
   const total = useMemo(() => produits.reduce((s, p) => s + (p.prixFcfa ?? 0) * Number(qte[p.id] || 0), 0), [produits, qte]);
 
+  const unites = useMemo(() => Object.values(qte).reduce((n, v) => n + Number(v || 0), 0), [qte]);
+  const liv = compte?.livraison;
+  const frais = liv && !(liv.gratuiteDes != null && unites >= liv.gratuiteDes) ? liv.fraisFcfa : 0;
+
   async function commander(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
@@ -68,11 +74,11 @@ export default function Portail() {
     if (lignes.length === 0) return setErreur('Indiquez au moins une quantité.');
     setEnvoi(true);
     try {
-      const r = await apiPortail<{ id: number; totalFcfa: number; dateLivraison: string }>('/commandes', {
+      const r = await apiPortail<{ id: number; totalFcfa: number; fraisLivraisonFcfa: number; dateLivraison: string }>('/commandes', {
         method: 'POST',
         body: JSON.stringify({ lignes, dateLivraison: date, note: note || undefined }),
       });
-      setMessage(`Commande n° ${r.id} envoyée : ${fcfa(r.totalFcfa)}, livraison le ${dateFr(r.dateLivraison)}. Elle est ajoutée à votre compte.`);
+      setMessage(`Commande n° ${r.id} envoyée : ${fcfa(r.totalFcfa)}, livraison le ${dateFr(r.dateLivraison)}. Elle est ajoutée à votre compte.${r.fraisLivraisonFcfa ? ` Frais de livraison à payer au livreur : ${fcfa(r.fraisLivraisonFcfa)}.` : ''}`);
       setQte({});
       setNote('');
       charger();
@@ -145,6 +151,14 @@ export default function Portail() {
           </label>
         </div>
         <p>Total : <strong>{fcfa(total)}</strong> · ajouté à votre compte</p>
+        {liv && liv.fraisFcfa > 0 && (
+          <p className="doux">
+            {frais > 0
+              ? `Livraison : ${fcfa(frais)}, à payer au livreur à la réception.`
+              : 'Livraison offerte pour cette commande.'}
+            {liv.gratuiteDes != null && frais > 0 && ` Offerte à partir de ${liv.gratuiteDes} unités (vous en avez ${unites}).`}
+          </p>
+        )}
         <button className="bouton" disabled={envoi}>{envoi ? 'Envoi…' : 'Envoyer la commande'}</button>
       </form>
 
@@ -159,7 +173,7 @@ export default function Portail() {
                   <td>{c.id}</td>
                   <td>{dateFr(c.dateLivraison)}</td>
                   <td>{c.lignes.map((l, i) => <div key={i}>{l.quantite} × {l.nom} {l.format}</div>)}</td>
-                  <td>{fcfa(c.totalFcfa)}</td>
+                  <td>{fcfa(c.totalFcfa)}{c.fraisLivraisonFcfa ? <><br /><span className="doux">+ livraison {fcfa(c.fraisLivraisonFcfa)}</span></> : null}</td>
                   <td><span className={`pastille ${STATUT[c.statut].classe}`}>{STATUT[c.statut].label}</span></td>
                 </tr>
               ))}

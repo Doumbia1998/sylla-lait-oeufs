@@ -103,6 +103,10 @@ export const clients = pgTable('clients', {
   echeance: echeanceCredit('echeance'),
   /** Crédit maximum accordé. null = pas de limite. */
   plafondFcfa: integer('plafond_fcfa'),
+  /** Quartier de livraison habituel (donne les frais). */
+  zoneId: integer('zone_id'),
+  /** Livraison offerte à partir de ce nombre d'unités commandées. null = toujours payante. */
+  livraisonGratuiteDes: integer('livraison_gratuite_des'),
   /** Connexion au portail client. */
   identifiant: text('identifiant').unique(),
   motDePasseHash: text('mot_de_passe_hash'),

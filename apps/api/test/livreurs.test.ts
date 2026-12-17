@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { fraisDeLivraison } from '../src/commandes/commandes';
 import { aEncaisser, CourseLivreur, situationLivreur } from '../src/livreurs/situation';
 
 const course = (c: Partial<CourseLivreur>): CourseLivreur => ({
@@ -39,5 +40,14 @@ describe('livreurs', () => {
 describe('après la livraison', () => {
   it("garde le montant à encaisser quand le client a payé au livreur", () => {
     expect(aEncaisser(course({ statutPaiement: 'paye', payeeALaLivraison: true, encaisseFcfa: 1300 }), 'ferme')).toBe(1300);
+  });
+});
+
+describe('frais de livraison des grands clients', () => {
+  it('paie les frais du quartier sous le seuil, rien à partir du seuil', () => {
+    expect(fraisDeLivraison(500, 10, 20)).toBe(500);
+    expect(fraisDeLivraison(500, 20, 20)).toBe(0);
+    expect(fraisDeLivraison(500, 50, null)).toBe(500);
+    expect(fraisDeLivraison(500, 50, undefined)).toBe(500);
   });
 });

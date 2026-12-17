@@ -55,7 +55,15 @@ export type CommandeInterne = Omit<NouvelleCommande, 'modePaiement'> & {
   modePaiement: NouvelleCommande['modePaiement'] | 'credit';
   /** Crédit encore disponible pour un grand client (undefined = pas de limite). */
   creditDisponibleFcfa?: number;
+  /** Grand client : livraison offerte à partir de ce nombre d'unités (null = toujours payante). */
+  livraisonGratuiteDes?: number | null;
 };
+
+/** Frais de livraison d'une commande : ceux du quartier, sauf si la quantité atteint le seuil de gratuité. */
+export function fraisDeLivraison(fraisZoneFcfa: number, quantiteTotale: number, livraisonGratuiteDes?: number | null) {
+  if (livraisonGratuiteDes != null && quantiteTotale >= livraisonGratuiteDes) return 0;
+  return fraisZoneFcfa;
+}
 
 const statutSchema = z.object({
   statut: z.enum(['a_preparer', 'en_route', 'livree', 'annulee']).optional(),
@@ -120,7 +128,8 @@ export class CommandesService {
     if (d.zoneId) {
       const [z] = await this.db.select().from(zones).where(eq(zones.id, d.zoneId));
       if (!z || !z.actif) throw new BadRequestException("Ce quartier n'est pas livré");
-      fraisLivraisonFcfa = z.fraisFcfa;
+      const quantite = d.lignes.reduce((n, l) => n + l.quantite, 0);
+      fraisLivraisonFcfa = fraisDeLivraison(z.fraisFcfa, quantite, d.livraisonGratuiteDes);
       quartier = quartier || z.nom;
     }
     const client = { ...d.client, quartier };
