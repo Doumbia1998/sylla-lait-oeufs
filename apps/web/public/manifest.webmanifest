@@ -1,9 +1,39 @@
 {
+  "id": "/",
   "name": "Sylla Ferme - Lait et Œufs",
   "short_name": "Sylla Ferme",
-  "start_url": "/commander",
+  "description": "Commander du lait frais, du fenê et des œufs frais.",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#FFFDF6",
   "theme_color": "#1B3A8C",
-  "lang": "fr"
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "/icones/icone-ferme-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icones/icone-ferme-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icones/icone-ferme-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icones/icone-ferme-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
 }
