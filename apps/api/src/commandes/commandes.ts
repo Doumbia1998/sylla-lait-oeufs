@@ -14,7 +14,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ConnecteGuard, utilisateurDe } from '../auth/auth';
 import { Config } from '../config';
@@ -48,6 +48,12 @@ export const nouvelleCommandeSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 export type NouvelleCommande = z.infer<typeof nouvelleCommandeSchema>;
+/** Commande venant du site (paiement immédiat) ou du portail d'un grand client (à crédit). */
+export type CommandeInterne = Omit<NouvelleCommande, 'modePaiement'> & {
+  modePaiement: NouvelleCommande['modePaiement'] | 'credit';
+  /** Crédit encore disponible pour un grand client (undefined = pas de limite). */
+  creditDisponibleFcfa?: number;
+};
 
 const statutSchema = z.object({
   statut: z.enum(['a_preparer', 'en_route', 'livree', 'annulee']).optional(),
@@ -55,8 +61,10 @@ const statutSchema = z.object({
 });
 
 /** Texte de la notification envoyée à l'équipe pour une nouvelle commande. */
-export function messageNouvelleCommande(id: number, d: NouvelleCommande, resume: string[], totalFcfa: number) {
-  const qui = d.client.quartier ? `${d.client.nom} (${d.client.quartier})` : d.client.nom;
+export function messageNouvelleCommande(id: number, d: CommandeInterne, resume: string[], totalFcfa: number) {
+  const qui =
+    (d.client.quartier ? `${d.client.nom} (${d.client.quartier})` : d.client.nom) +
+    (d.modePaiement === 'credit' ? ' · grand client, à crédit' : '');
   const total = `${totalFcfa.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} FCFA`;
   return {
     titre: `Nouvelle commande n° ${id}`,
@@ -74,7 +82,7 @@ export class CommandesService {
     @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
-  async creer(d: NouvelleCommande) {
+  async creer(d: CommandeInterne) {
     const resultat = await this.enregistrer(d);
     // Prévenir l'équipe sans faire attendre le client.
     void this.notifications.envoyerATous(messageNouvelleCommande(resultat.id, d, resultat.resume, resultat.totalFcfa));
@@ -82,7 +90,7 @@ export class CommandesService {
     return public_;
   }
 
-  private async enregistrer(d: NouvelleCommande) {
+  private async enregistrer(d: CommandeInterne) {
     const ids = [...new Set(d.lignes.map((l) => l.produitId))];
     const trouves = await this.db.select().from(produits).where(inArray(produits.id, ids));
     const parId = new Map(trouves.map((p) => [p.id, p]));
@@ -94,6 +102,12 @@ export class CommandesService {
       return { ...l, prixUnitaireFcfa: p.prixFcfa, coutUnitaireFcfa: p.coutFcfa };
     });
     const total = lignes.reduce((s, l) => s + l.prixUnitaireFcfa * l.quantite, 0);
+    if (d.creditDisponibleFcfa !== undefined && total > d.creditDisponibleFcfa) {
+      const dispo = Math.max(0, d.creditDisponibleFcfa).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');
+      throw new BadRequestException(
+        `Cette commande dépasse votre crédit disponible (${dispo} FCFA). Réglez une partie de votre compte ou contactez Sylla Ferme.`,
+      );
+    }
     const dateLivraison = d.dateLivraison ?? lendemain(jourActuel(this.config.TZ_ENTREPRISE));
 
     return this.db.transaction(async (tx) => {
@@ -102,7 +116,7 @@ export class CommandesService {
         .values(d.client)
         .onConflictDoUpdate({
           target: clients.telephone,
-          set: { nom: d.client.nom, quartier: d.client.quartier },
+          set: { nom: d.client.nom, quartier: d.client.quartier ?? sql`${clients.quartier}` },
         })
         .returning();
       const [commande] = await tx

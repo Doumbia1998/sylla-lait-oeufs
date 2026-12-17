@@ -92,8 +92,10 @@ export default function Commandes() {
                   <td>{c.lignes.map((l, i) => <div key={i}>{l.quantite} × {l.nom} {l.format}</div>)}</td>
                   <td>{fcfa(c.totalFcfa)}</td>
                   <td>
-                    {PAIEMENTS.find((p) => p.id === c.modePaiement)?.label}<br />
-                    {c.statutPaiement === 'paye' ? (
+                    {c.modePaiement === 'credit' ? 'Grand client' : PAIEMENTS.find((p) => p.id === c.modePaiement)?.label}<br />
+                    {c.modePaiement === 'credit' ? (
+                      <span className="pastille">À crédit</span>
+                    ) : c.statutPaiement === 'paye' ? (
                       <span className="pastille vert">Payé</span>
                     ) : (
                       <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, marginTop: 4 }} onClick={() => maj(c.id, { statutPaiement: 'paye' })}>Marquer payé</button>

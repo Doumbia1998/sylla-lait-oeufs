@@ -10,6 +10,7 @@ import styles from './gestion.module.css';
 const MENU = [
   { href: '/gestion', label: 'Tableau de bord' },
   { href: '/gestion/commandes', label: 'Commandes' },
+  { href: '/gestion/grands-clients', label: 'Grands clients' },
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/pertes', label: 'Pertes' },
   { href: '/gestion/assistant', label: 'Assistant IA' },

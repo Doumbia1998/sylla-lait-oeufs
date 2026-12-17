@@ -13,9 +13,11 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
 
 - **Site vitrine** (`/`) : produits et prix lus dans la base, liens WhatsApp.
 - **Commander** (`/commander`) : panier, choix du paiement (Orange Money, Moov Money, Wave, à la livraison), coordonnées. Le téléphone garde le nom du client pour la prochaine fois.
+- **Portail grand client** (`/portail`) : le client commande à crédit, suit ses livraisons, voit ce qu'il doit, la date limite et son relevé. Une commande qui dépasse le plafond est refusée.
 - **Gestion** (`/gestion`, lien « Espace gestion » en bas du site) :
   - comptes : le compte principal (identifiant `admin`, mot de passe `ADMIN_PASSWORD`) crée les comptes de l'équipe dans « Utilisateurs », avec le rôle administrateur (tout) ou employé (sans prix ni comptes) ;
   - notifications : chaque appareil active « Activer les notifications » et reçoit une alerte à chaque nouvelle commande (Web Push : Android, ordinateur, et iPhone avec iOS 16.4+ une fois l'application ajoutée à l'écran d'accueil). Les clés sont créées automatiquement et gardées dans la base ;
+  - grands clients : compte du portail, accord de paiement (jour, semaine, mois), plafond de crédit, relevé, règlements (espèces, virement, chèque, mobile money) et retards ;
   - produits et prix : prix de vente, coût d'achat, produit visible ou caché ;
   - tableau de bord : ventes et commandes du jour, lots à écouler dans les 12 h, marge nette du mois ;
   - commandes : liste par date, qui a commandé (nom, téléphone, WhatsApp, quartier, heure), statut, « Marquer payé », nom de la personne qui a fait la dernière mise à jour. La liste se rafraîchit toute seule. Une commande livrée retire les produits du stock, en commençant par les lots qui expirent le plus tôt ;

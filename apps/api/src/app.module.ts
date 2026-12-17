@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
 import { AssistantController, AssistantService } from './assistant/assistant';
 import { AdminGuard, AuthController, ConnecteGuard, MoiController } from './auth/auth';
+import { ClientGuard, GrandsClientsController, GrandsClientsService, PortailController } from './grands-clients/grands-clients';
 import { NotificationsController, NotificationsService } from './notifications/notifications';
 import { UtilisateursController, UtilisateursService } from './utilisateurs/utilisateurs';
 import { CommandesController, CommandesService } from './commandes/commandes';
@@ -31,6 +32,8 @@ export class AppModule implements OnApplicationShutdown {
         MoiController,
         UtilisateursController,
         NotificationsController,
+        GrandsClientsController,
+        PortailController,
         ProduitsController,
         CommandesController,
         StockController,
@@ -46,6 +49,8 @@ export class AppModule implements OnApplicationShutdown {
         AdminGuard,
         UtilisateursService,
         NotificationsService,
+        GrandsClientsService,
+        ClientGuard,
         ProduitsService,
         CommandesService,
         StockService,

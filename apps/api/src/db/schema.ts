@@ -24,6 +24,17 @@ export const modePaiement = pgEnum('mode_paiement', [
   'moov_money',
   'wave',
   'especes',
+  /** Grand client : la commande s'ajoute à son compte (créance). */
+  'credit',
+]);
+export const echeanceCredit = pgEnum('echeance_credit', ['jour', 'semaine', 'mois']);
+export const modeReglement = pgEnum('mode_reglement', [
+  'especes',
+  'virement',
+  'cheque',
+  'orange_money',
+  'moov_money',
+  'wave',
 ]);
 export const statutPaiement = pgEnum('statut_paiement', ['en_attente', 'paye']);
 export const raisonPerte = pgEnum('raison_perte', ['casse', 'perime', 'tourne', 'autre']);
@@ -85,8 +96,38 @@ export const clients = pgTable('clients', {
   nom: text('nom').notNull(),
   telephone: text('telephone').notNull().unique(),
   quartier: text('quartier'),
+  /** Grand client : a un portail et peut commander à crédit. */
+  grandClient: boolean('grand_client').notNull().default(false),
+  /** Rythme de paiement convenu (chaque jour, semaine ou mois). */
+  echeance: echeanceCredit('echeance'),
+  /** Crédit maximum accordé. null = pas de limite. */
+  plafondFcfa: integer('plafond_fcfa'),
+  /** Connexion au portail client. */
+  identifiant: text('identifiant').unique(),
+  motDePasseHash: text('mot_de_passe_hash'),
+  portailActif: boolean('portail_actif').notNull().default(false),
   creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Argent reçu d'un client pour régler son compte (créance). */
+export const reglements = pgTable(
+  'reglements',
+  {
+    id: serial('id').primaryKey(),
+    clientId: integer('client_id')
+      .notNull()
+      .references(() => clients.id),
+    montantFcfa: integer('montant_fcfa').notNull(),
+    mode: modeReglement('mode').notNull(),
+    /** N° de chèque, référence du virement ou de la transaction. */
+    reference: text('reference'),
+    recuLe: date('recu_le').notNull(),
+    note: text('note'),
+    enregistrePar: text('enregistre_par'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('reglements_client_idx').on(t.clientId)],
+);
 
 export const commandes = pgTable(
   'commandes',
