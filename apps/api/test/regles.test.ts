@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { debutDuMois, jourActuel, lendemain } from '../src/commun/dates';
 import { coutPerte } from '../src/pertes/pertes';
+import { modifSchema } from '../src/produits/produits';
 
 describe('dates', () => {
   it('donne le jour à Bamako', () => {
@@ -21,5 +22,11 @@ describe('coût des pertes', () => {
   });
   it('compte une bouteille entière', () => {
     expect(coutPerte(200, 1, 3)).toBe(600);
+  });
+});
+
+describe('modification d’un produit', () => {
+  it('ne remet pas à zéro les champs non envoyés', () => {
+    expect(modifSchema.parse({ coutFcfa: 200 })).toEqual({ coutFcfa: 200 });
   });
 });

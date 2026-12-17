@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
-import { fcfa } from '@/lib/format';
+import { fcfa, telephone } from '@/lib/format';
 import { PAIEMENTS } from '@/lib/types';
 
 type Statut = 'a_preparer' | 'en_route' | 'livree' | 'annulee';
@@ -69,7 +69,7 @@ export default function Commandes() {
                   <td>{c.id}</td>
                   <td>
                     <strong>{c.client.nom}</strong><br />
-                    <a href={`tel:${c.client.telephone}`}>{c.client.telephone}</a>
+                    <a href={`tel:${c.client.telephone}`}>{telephone(c.client.telephone)}</a>
                     {c.client.quartier && <><br /><span className="doux">{c.client.quartier}</span></>}
                     {c.adresse && <><br /><span className="doux">{c.adresse}</span></>}
                   </td>

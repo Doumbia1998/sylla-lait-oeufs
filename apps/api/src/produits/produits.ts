@@ -19,19 +19,29 @@ import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { produits } from '../db/schema';
 
-export const produitSchema = z.object({
+const champsProduit = z.object({
   categorie: z.enum(['lait', 'fene', 'oeufs']),
   nom: z.string().trim().min(1),
   format: z.string().trim().min(1),
   prixFcfa: z.number().int().positive().nullable(),
-  coutFcfa: z.number().int().min(0).default(0),
-  conservationHeures: z.number().int().positive().default(24),
-  seuilAlerte: z.number().int().min(0).default(0),
-  piecesParUnite: z.number().int().positive().default(1),
-  actif: z.boolean().default(true),
-  ordre: z.number().int().default(0),
+  coutFcfa: z.number().int().min(0),
+  conservationHeures: z.number().int().positive(),
+  seuilAlerte: z.number().int().min(0),
+  piecesParUnite: z.number().int().positive(),
+  actif: z.boolean(),
+  ordre: z.number().int(),
 });
-const modifSchema = produitSchema.partial();
+
+export const produitSchema = champsProduit.extend({
+  coutFcfa: champsProduit.shape.coutFcfa.default(0),
+  conservationHeures: champsProduit.shape.conservationHeures.default(24),
+  seuilAlerte: champsProduit.shape.seuilAlerte.default(0),
+  piecesParUnite: champsProduit.shape.piecesParUnite.default(1),
+  actif: champsProduit.shape.actif.default(true),
+  ordre: champsProduit.shape.ordre.default(0),
+});
+// Sans valeurs par défaut : une modification ne touche que les champs envoyés.
+export const modifSchema = champsProduit.partial();
 
 @Injectable()
 export class ProduitsService {

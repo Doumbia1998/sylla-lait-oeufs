@@ -74,7 +74,7 @@ export default function TableauDeBord() {
               <tr><td>Ventes livrées</td><td>{fcfa(r.mois.ventesFcfa)}</td></tr>
               <tr><td>Coût des produits</td><td>{fcfa(r.mois.coutProduitsFcfa)}</td></tr>
               <tr><td>Pertes</td><td>{fcfa(r.mois.pertesFcfa)}</td></tr>
-              <tr><th>Marge nette</th><th>{fcfa(r.mois.margeNetteFcfa)}</th></tr>
+              <tr><td><strong>Marge nette</strong></td><td><strong>{fcfa(r.mois.margeNetteFcfa)}</strong></td></tr>
             </tbody>
           </table>
         </section>
