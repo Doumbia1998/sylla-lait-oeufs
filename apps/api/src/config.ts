@@ -8,6 +8,9 @@ const schema = z.object({
   JWT_SECRET: z.string().min(32, 'JWT_SECRET doit faire au moins 32 caractères'),
   /** Fuseau horaire de l'entreprise (Bamako = UTC). */
   TZ_ENTREPRISE: z.string().default('Africa/Bamako'),
+  /** Clé Claude pour l'assistant. Sans clé, l'assistant donne des réponses intégrées. */
+  ANTHROPIC_API_KEY: z.string().optional().transform((v) => v || undefined),
+  ASSISTANT_MODELE: z.string().default('claude-opus-5-5'),
 });
 
 export type Config = z.infer<typeof schema>;

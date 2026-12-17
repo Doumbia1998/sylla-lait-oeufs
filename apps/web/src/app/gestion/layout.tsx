@@ -11,6 +11,7 @@ const MENU = [
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/pertes', label: 'Pertes' },
+  { href: '/gestion/assistant', label: 'Assistant IA' },
 ];
 
 export default function LayoutGestion({ children }: { children: React.ReactNode }) {

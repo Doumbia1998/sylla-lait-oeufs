@@ -1,6 +1,7 @@
 import { DynamicModule, Module, OnApplicationShutdown, Inject } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
+import { AssistantController, AssistantService } from './assistant/assistant';
 import { AuthController, AdminGuard } from './auth/auth';
 import { CommandesController, CommandesService } from './commandes/commandes';
 import { Config } from './config';
@@ -30,6 +31,7 @@ export class AppModule implements OnApplicationShutdown {
         StockController,
         PertesController,
         TableauDeBordController,
+        AssistantController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -41,6 +43,7 @@ export class AppModule implements OnApplicationShutdown {
         StockService,
         PertesService,
         TableauDeBordService,
+        AssistantService,
       ],
     };
   }

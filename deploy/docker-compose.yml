@@ -32,6 +32,7 @@ services:
       DATABASE_URL: postgres://sylla:${POSTGRES_PASSWORD}@postgres:5432/sylla
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?manquant dans .env}
       JWT_SECRET: ${JWT_SECRET:?manquant dans .env}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       PORT: 3001
     depends_on:
       postgres: { condition: service_healthy }

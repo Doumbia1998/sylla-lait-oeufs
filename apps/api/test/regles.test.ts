@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { debutDuMois, jourActuel, lendemain } from '../src/commun/dates';
 import { coutPerte } from '../src/pertes/pertes';
 import { modifSchema } from '../src/produits/produits';
+import { Donnees, reponseIntegree } from '../src/assistant/assistant';
 
 describe('dates', () => {
   it('donne le jour à Bamako', () => {
@@ -28,5 +29,30 @@ describe('coût des pertes', () => {
 describe('modification d’un produit', () => {
   it('ne remet pas à zéro les champs non envoyés', () => {
     expect(modifSchema.parse({ coutFcfa: 200 })).toEqual({ coutFcfa: 200 });
+  });
+});
+
+describe('assistant (réponses intégrées)', () => {
+  const d = {
+    jour: '2026-12-17',
+    ventesDuJourFcfa: 48600,
+    commandesDuJour: 37,
+    mois: { ventesFcfa: 712000, coutProduitsFcfa: 468000, pertesFcfa: 21500, margeNetteFcfa: 222500, margePourcent: 31 },
+    lotsAEcouler: [{ code: 'L1-1216-A', produit: 'Lait frais 500 ml', quantiteRestante: 14, expireLe: new Date(), valeurFcfa: 4200 }],
+    venduAujourdhui: [{ produit: 'Lait frais 500 ml', quantite: 62 }],
+    oeufsCasses: { cetteSemaine: 14, semainePrecedente: 7 },
+  } as unknown as Donnees;
+
+  it('répond sur le lait à écouler', () => {
+    expect(reponseIntegree('Quel lait dépasse la date limite ?', d)).toContain('L1-1216-A');
+  });
+  it('compare les œufs cassés à la semaine dernière', () => {
+    expect(reponseIntegree('Combien d’œufs cassés ?', d)).toContain('2,0 fois plus');
+  });
+  it('donne la marge du mois', () => {
+    expect(reponseIntegree('Mes pertes et ma marge ?', d)).toContain('222 500 FCFA');
+  });
+  it('donne les ventes du jour', () => {
+    expect(reponseIntegree('Combien vendu aujourd’hui ?', d)).toContain('48 600 FCFA');
   });
 });

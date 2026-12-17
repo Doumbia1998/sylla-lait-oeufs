@@ -18,8 +18,9 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
   - commandes : liste par date, statut, « Marquer payé ». Une commande livrée retire les produits du stock, en commençant par les lots qui expirent le plus tôt ;
   - stock : saisie d'une collecte (crée un lot avec sa date d'expiration), stock par produit et seuil d'alerte ;
   - pertes : œufs cassés, lait périmé ou tourné, avec leur coût dans les marges.
+  - assistant IA : questions écrites ou au micro (ventes du jour, lait à écouler, œufs cassés, pertes et marge), réponse vocale, écrite ou les deux. Avec une clé Claude (`ANTHROPIC_API_KEY` dans `/opt/sylla/.env`), l'assistant répond à toutes les questions ; sans clé, il donne des réponses intégrées aux questions courantes.
 
-**Prochaines étapes :** paiement mobile money en ligne, messages WhatsApp (confirmation, bilan du soir, alertes), abonnements, tournées de livraison, assistant IA écrit et vocal.
+**Prochaines étapes :** paiement mobile money en ligne, messages WhatsApp (confirmation, bilan du soir, alertes), abonnements, tournées de livraison.
 
 ## Développer sur son ordinateur
 
