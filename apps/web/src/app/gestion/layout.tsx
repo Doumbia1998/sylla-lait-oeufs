@@ -30,7 +30,7 @@ export default function LayoutGestion({ children }: { children: React.ReactNode 
   return (
     <div className={styles.cadre}>
       <aside className={styles.menu}>
-        <strong className={styles.titre}>Nôno Kené frais <span>Gestion</span></strong>
+        <strong className={styles.titre}>Sylla Ferme <span>Lait et Œufs · Gestion</span></strong>
         <nav>
           {MENU.map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>

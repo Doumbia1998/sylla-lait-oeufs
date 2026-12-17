@@ -1,6 +1,7 @@
 .entete { background: #fff; border-bottom: 1px solid var(--bord); position: sticky; top: 0; z-index: 10; }
 .barre { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 10px; padding-bottom: 10px; }
 .logo { color: var(--bleu); font-size: 1.2em; }
+.activite { color: var(--vert); font-weight: 600; font-size: 0.85em; margin-left: 4px; }
 .nav { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
 .nav a:not(:global(.bouton)) { text-decoration: none; font-weight: 500; }
 .hero { background: linear-gradient(180deg, var(--bleu-clair), var(--creme)); padding: 56px 0; margin-bottom: 32px; }
@@ -24,4 +25,7 @@
 @media (max-width: 820px) {
   .heroGrille, .bandeau { grid-template-columns: 1fr; }
   .hero .affiche { justify-self: center; }
+}
+@media (max-width: 640px) {
+  .activite { display: block; margin-left: 0; }
 }

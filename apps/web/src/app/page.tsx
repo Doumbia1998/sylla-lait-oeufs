@@ -15,7 +15,9 @@ export default async function Vitrine() {
     <>
       <header className={styles.entete}>
         <div className={`conteneur ${styles.barre}`}>
-          <strong className={styles.logo}>{ENTREPRISE.nom}</strong>
+          <strong className={styles.logo}>
+            {ENTREPRISE.nom} <span className={styles.activite}>{ENTREPRISE.activite}</span>
+          </strong>
           <nav className={styles.nav}>
             <a href="#produits">Produits</a>
             <a href="#abonnement">Abonnement</a>
@@ -45,7 +47,7 @@ export default async function Vitrine() {
             <img
               className={styles.affiche}
               src="/images/affiche-nono-kene.jpg"
-              alt="Affiche Nôno Kené frais : lait frais et lait caillé (fenê) en sachets, livrés depuis la ferme"
+              alt="Affiche du lait Nôno Kené frais : lait frais et lait caillé (fenê) en sachets, livrés depuis la ferme"
               width={900}
               height={900}
             />
@@ -122,7 +124,7 @@ export default async function Vitrine() {
 
       <footer className={styles.pied}>
         <div className="conteneur">
-          <strong>{ENTREPRISE.nom}</strong> · {ENTREPRISE.slogan}
+          <strong>{ENTREPRISE.nom} - {ENTREPRISE.activite}</strong> · {ENTREPRISE.slogan}
           <br />
           Des produits frais, savoureux et de qualité
         </div>
