@@ -10,6 +10,13 @@ type LigneLot = {
 };
 type StockProduit = { produitId: number; nom: string; format: string; quantite: number; seuilAlerte: number };
 
+function uniteDe(p?: Produit) {
+  if (!p) return 'nombre';
+  if (/plateau/i.test(p.format)) return 'nombre de plateaux';
+  if (/bidon/i.test(p.format)) return 'nombre de bidons';
+  return `nombre de ${p.format}`;
+}
+
 export default function Stock() {
   const [produits, setProduits] = useState<Produit[]>([]);
   const [lots, setLots] = useState<LigneLot[]>([]);
@@ -33,12 +40,21 @@ export default function Stock() {
   async function saisir(e: React.FormEvent) {
     e.preventDefault();
     setErreur(null);
+    setMessage(null);
+    if (!produitId) {
+      setErreur('Choisissez un produit.');
+      return;
+    }
+    if (!Number.isInteger(Number(quantite)) || Number(quantite) < 1) {
+      setErreur('Entrez un nombre entier : 1, 2, 3…');
+      return;
+    }
     try {
       const lot = await apiGestion<{ code: string }>('/stock/collectes', {
         method: 'POST',
         body: JSON.stringify({ produitId, quantite: Number(quantite), fournisseur: fournisseur || undefined }),
       });
-      setMessage(`Lot ${lot.code} enregistré.`);
+      setMessage(`Ajouté au stock : ${quantite} (lot ${lot.code}).`);
       setQuantite('');
       charger();
     } catch (err) {
@@ -59,18 +75,19 @@ export default function Stock() {
       <h1>Stock et lots</h1>
       <div className="grille" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
         <form className="carte" onSubmit={saisir}>
-          <h2>Saisir une collecte</h2>
+          <h2>Entrée de stock</h2>
+          <p className="doux" style={{ marginTop: 0 }}>Lait, fenê ou œufs reçus aujourd&apos;hui. La date d&apos;expiration est calculée toute seule.</p>
           <label htmlFor="produit">Produit</label>
           <select id="produit" value={produitId} onChange={(e) => setProduitId(Number(e.target.value))}>
             {produits.map((p) => <option key={p.id} value={p.id}>{p.nom} · {p.format}</option>)}
           </select>
-          <label htmlFor="qte">Quantité (unités vendues : bouteilles, bidons, plateaux)</label>
-          <input id="qte" type="number" min={1} required value={quantite} onChange={(e) => setQuantite(e.target.value)} />
+          <label htmlFor="qte">Quantité reçue ({uniteDe(produits.find((p) => p.id === produitId))})</label>
+          <input id="qte" type="number" inputMode="numeric" min={1} step={1} required value={quantite} onChange={(e) => setQuantite(e.target.value)} />
           <label htmlFor="fournisseur">Ferme ou fournisseur (facultatif)</label>
           <input id="fournisseur" value={fournisseur} onChange={(e) => setFournisseur(e.target.value)} />
           {message && <p role="status">{message}</p>}
           {erreur && <p className="erreur" role="alert">{erreur}</p>}
-          <button className="bouton" style={{ marginTop: 16 }}>Enregistrer le lot</button>
+          <button className="bouton" style={{ marginTop: 16 }}>Ajouter au stock</button>
         </form>
         <section className="carte">
           <h2>Stock par produit</h2>
