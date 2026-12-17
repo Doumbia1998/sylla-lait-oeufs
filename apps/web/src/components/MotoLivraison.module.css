@@ -1,0 +1,27 @@
+.moto { width: 100%; height: auto; display: block; overflow: visible; }
+
+.rayons, .fumee circle, .corps, .route, .vitesse line, .affiche2, .phare { transform-box: fill-box; transform-origin: center; }
+.affiche2 { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .anime .corps { animation: arrivee 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both, rebond 0.5s ease-in-out 1.4s infinite alternate; }
+  .anime .rayons { animation: tourne 0.6s linear infinite; }
+  .anime .route { animation: route 0.6s linear infinite; }
+  .anime .vitesse line { animation: vitesse 0.9s ease-in infinite; }
+  .anime .vitesse line:nth-child(2) { animation-delay: 0.3s; }
+  .anime .vitesse line:nth-child(3) { animation-delay: 0.6s; }
+  .anime .fumee circle { animation: fumee 1.2s ease-out infinite; }
+  .anime .fumee circle:nth-child(2) { animation-delay: 0.4s; }
+  .anime .fumee circle:nth-child(3) { animation-delay: 0.8s; }
+  .anime .affiche2 { animation: affiches 10s ease-in-out infinite; }
+  .anime .phare { animation: phare 2s ease-in-out infinite; }
+}
+
+@keyframes arrivee { from { transform: translateX(-60%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes rebond { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+@keyframes tourne { to { transform: rotate(360deg); } }
+@keyframes route { to { stroke-dashoffset: 80; } }
+@keyframes vitesse { 0% { transform: translateX(20px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translateX(-30px); opacity: 0; } }
+@keyframes fumee { 0% { transform: scale(0.4) translateX(0); opacity: 0.9; } 100% { transform: scale(1.4) translateX(-30px); opacity: 0; } }
+@keyframes affiches { 0%, 42% { opacity: 0; } 50%, 92% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes phare { 0%, 100% { filter: none; } 50% { filter: drop-shadow(0 0 8px #fde68a); } }

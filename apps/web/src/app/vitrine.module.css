@@ -34,3 +34,17 @@
 }
 
 .pastilles { display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Section moto de livraison */
+.livraisonMoto { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 32px; align-items: center; }
+.livraisonMoto h2 { margin-top: 6px; }
+.livraisonMoto p { font-size: 1.08em; max-width: 48ch; }
+.surTitre { display: inline-block; background: #fef9c3; color: #854d0e; font-weight: 700; font-size: 0.85em; padding: 4px 12px; border-radius: 999px; }
+.motoImage { background: radial-gradient(ellipse at 50% 60%, #dbeafe 0%, rgba(219, 234, 254, 0) 70%); border-radius: 28px; padding: 8px 4px 0; overflow: hidden; }
+.quartiers { list-style: none; padding: 0; margin: 14px 0 18px; display: flex; flex-wrap: wrap; gap: 8px; }
+.quartiers li { background: #fff; border: 1px solid #dbe3ef; border-radius: 999px; padding: 6px 12px; font-weight: 600; font-size: 0.92em; }
+.quartiers li span { color: #64748b; font-weight: 500; margin-left: 4px; }
+@media (max-width: 860px) {
+  .livraisonMoto { grid-template-columns: 1fr; }
+  .motoImage { order: -1; }
+}

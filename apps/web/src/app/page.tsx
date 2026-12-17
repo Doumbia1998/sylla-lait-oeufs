@@ -2,7 +2,8 @@ import Link from 'next/link';
 import { Apparition } from '@/components/Apparition';
 import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
 import { Diaporama } from '@/components/Diaporama';
-import { chargerCatalogue } from '@/lib/catalogue';
+import { MotoLivraison } from '@/components/MotoLivraison';
+import { chargerCatalogue, chargerZones } from '@/lib/catalogue';
 import { ENTREPRISE, lienWhatsapp } from '@/lib/entreprise';
 import { fcfa } from '@/lib/format';
 import { CATEGORIES } from '@/lib/types';
@@ -11,7 +12,8 @@ import styles from './vitrine.module.css';
 export const dynamic = 'force-dynamic';
 
 export default async function Vitrine() {
-  const produits = await chargerCatalogue();
+  const [produits, zones] = await Promise.all([chargerCatalogue(), chargerZones()]);
+  const quartiers = zones.length ? zones.map((z) => z.nom).join(', ') : 'Bamako';
   const [wa1, wa2] = ENTREPRISE.whatsapp;
 
   return (
@@ -84,12 +86,37 @@ export default async function Vitrine() {
           </div>
         </section>
 
-        <section id="livraison" className="conteneur">
+        <section id="livraison" className={`conteneur ${styles.livraisonMoto}`}>
+          <div className={styles.motoTexte}>
+            <span className={styles.surTitre}>Livraison à domicile</span>
+            <h2>Votre lait frais arrive en moto, jusqu&apos;à votre porte</h2>
+            <p>
+              Nos livreurs transportent le lait et le fenê dans une caisse isotherme fermée, pour qu&apos;ils restent frais
+              du matin jusqu&apos;à chez vous.
+            </p>
+            {zones.length > 0 && (
+              <ul className={styles.quartiers} aria-label="Quartiers livrés">
+                {zones.map((z) => (
+                  <li key={z.id}>{z.nom} <span>{fcfa(z.fraisFcfa)}</span></li>
+                ))}
+              </ul>
+            )}
+            <div className={styles.actions}>
+              <Link className="bouton" href="/commander">Commander</Link>
+              <a className="bouton vert" href={lienWhatsapp(wa1)}>WhatsApp {wa1}</a>
+            </div>
+          </div>
+          <div className={styles.motoImage}>
+            <MotoLivraison whatsapp={[wa1, wa2]} />
+          </div>
+        </section>
+
+        <section className="conteneur">
           <h2>Comment ça marche</h2>
           <div className="grille">
             <div className="carte"><h3>1. Commandez</h3><p>Sur le site, dans votre espace client ou par WhatsApp.</p></div>
             <div className="carte"><h3>2. Payez simplement</h3><p>Orange Money, Moov Money, Wave ou en espèces à la livraison.</p></div>
-            <div className="carte"><h3>3. Recevez le matin</h3><p>Livraison au frais dans vos quartiers : {ENTREPRISE.zones}.</p></div>
+            <div className="carte"><h3>3. Recevez le matin</h3><p>Livraison au frais dans vos quartiers : {quartiers}.</p></div>
           </div>
         </section>
 
