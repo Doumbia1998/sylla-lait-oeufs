@@ -1,0 +1,13 @@
+# Variante sans GitHub Actions : les images sont construites sur le VPS
+# (par installer-direct.sh et mettre-a-jour.sh), une seule à la fois.
+services:
+  api:
+    image: sylla/api:local
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+  web:
+    image: sylla/web:local
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile

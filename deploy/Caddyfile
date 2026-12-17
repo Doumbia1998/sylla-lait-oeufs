@@ -16,3 +16,8 @@
 		-Server
 	}
 }
+
+# www.mondomaine.com renvoie vers mondomaine.com
+www.{$DOMAINE} {
+	redir https://{$DOMAINE}{uri} permanent
+}

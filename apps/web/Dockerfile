@@ -1,4 +1,4 @@
-# Construit sur GitHub Actions, jamais sur le VPS.
+# Construit sur GitHub Actions, ou sur le VPS une image à la fois (installer-direct.sh).
 FROM node:22-alpine AS build
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1

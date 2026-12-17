@@ -40,6 +40,23 @@ Après une modification de `apps/api/src/db/schema.ts`, créer la migration avec
 
 ## Mise en ligne sur le VPS (sans Coolify)
 
+### Méthode simple : une commande sur le VPS
+
+Dans le terminal du VPS (Hostinger : *VPS → Terminal du navigateur*), en root :
+
+```bash
+bash <(curl -fsSL https://raw.githubusercontent.com/Doumbia1998/sylla-lait-oeufs/main/deploy/installer-direct.sh)
+```
+
+Le script demande le nom de domaine et le mot de passe de l'espace gestion, puis installe Docker,
+le swap et le pare-feu, construit l'application sur le VPS (une image à la fois) et la démarre en HTTPS.
+Le domaine doit avoir un enregistrement `A` vers l'adresse IP du VPS.
+
+Pour mettre en ligne une nouvelle version : `bash /opt/sylla/deploy/mettre-a-jour.sh`
+(le site reste en ligne pendant la construction, et l'ancienne version revient si la nouvelle ne répond pas).
+
+### Méthode automatique : GitHub Actions
+
 À chaque `push` sur `main`, GitHub Actions :
 
 1. lance les tests et construit l'application (sur les serveurs de GitHub, pas sur le VPS) ;
