@@ -48,3 +48,8 @@
   .livraisonMoto { grid-template-columns: 1fr; }
   .motoImage { order: -1; }
 }
+
+/* La moto en premier plan, dès l'ouverture du site */
+.premierPlan { padding-top: 28px; padding-bottom: 12px; }
+.premierPlan h2 { font-size: clamp(1.6rem, 3.4vw, 2.5rem); line-height: 1.15; }
+@media (max-width: 860px) { .premierPlan { padding-top: 8px; } }
