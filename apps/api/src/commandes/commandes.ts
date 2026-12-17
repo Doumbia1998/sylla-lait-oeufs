@@ -11,17 +11,19 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gt, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { AdminGuard } from '../auth/auth';
+import { ConnecteGuard, utilisateurDe } from '../auth/auth';
 import { Config } from '../config';
 import { jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { clients, commandes, lignesCommande, lots, produits } from '../db/schema';
+import { NotificationsService } from '../notifications/notifications';
 
 const telephone = z
   .string()
@@ -52,14 +54,35 @@ const statutSchema = z.object({
   statutPaiement: z.enum(['en_attente', 'paye']).optional(),
 });
 
+/** Texte de la notification envoyée à l'équipe pour une nouvelle commande. */
+export function messageNouvelleCommande(id: number, d: NouvelleCommande, resume: string[], totalFcfa: number) {
+  const qui = d.client.quartier ? `${d.client.nom} (${d.client.quartier})` : d.client.nom;
+  const total = `${totalFcfa.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} FCFA`;
+  return {
+    titre: `Nouvelle commande n° ${id}`,
+    corps: `${qui} · ${resume.join(', ')} · ${total}`,
+    url: '/gestion/commandes',
+    tag: `commande-${id}`,
+  };
+}
+
 @Injectable()
 export class CommandesService {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
   async creer(d: NouvelleCommande) {
+    const resultat = await this.enregistrer(d);
+    // Prévenir l'équipe sans faire attendre le client.
+    void this.notifications.envoyerATous(messageNouvelleCommande(resultat.id, d, resultat.resume, resultat.totalFcfa));
+    const { resume: _r, ...public_ } = resultat;
+    return public_;
+  }
+
+  private async enregistrer(d: NouvelleCommande) {
     const ids = [...new Set(d.lignes.map((l) => l.produitId))];
     const trouves = await this.db.select().from(produits).where(inArray(produits.id, ids));
     const parId = new Map(trouves.map((p) => [p.id, p]));
@@ -94,7 +117,11 @@ export class CommandesService {
         })
         .returning();
       await tx.insert(lignesCommande).values(lignes.map((l) => ({ ...l, commandeId: commande.id })));
-      return { id: commande.id, totalFcfa: total, dateLivraison, modePaiement: d.modePaiement };
+      const resume = lignes.map((l) => {
+        const p = parId.get(l.produitId)!;
+        return `${l.quantite} × ${p.nom} ${p.format}`;
+      });
+      return { id: commande.id, totalFcfa: total, dateLivraison, modePaiement: d.modePaiement, resume };
     });
   }
 
@@ -127,11 +154,15 @@ export class CommandesService {
     }));
   }
 
-  async changerStatut(id: number, d: z.infer<typeof statutSchema>) {
+  async changerStatut(id: number, d: z.infer<typeof statutSchema>, par: string) {
     return this.db.transaction(async (tx) => {
       const [avant] = await tx.select().from(commandes).where(eq(commandes.id, id)).for('update');
       if (!avant) throw new NotFoundException('Commande introuvable');
-      const [apres] = await tx.update(commandes).set(d).where(eq(commandes.id, id)).returning();
+      const [apres] = await tx
+        .update(commandes)
+        .set({ ...d, modifieePar: par, modifieeLe: new Date() })
+        .where(eq(commandes.id, id))
+        .returning();
 
       // À la livraison, on retire les produits du stock, en commençant
       // par les lots qui expirent le plus tôt.
@@ -172,18 +203,19 @@ export class CommandesController {
   }
 
   @Get()
-  @UseGuards(AdminGuard)
+  @UseGuards(ConnecteGuard)
   lister(@Query('date') date?: string) {
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Date AAAA-MM-JJ attendue');
     return this.service.lister(date);
   }
 
   @Patch(':id')
-  @UseGuards(AdminGuard)
+  @UseGuards(ConnecteGuard)
   changerStatut(
+    @Req() req: unknown,
     @Param('id', ParseIntPipe) id: number,
     @Body(new ZodPipe(statutSchema)) d: z.infer<typeof statutSchema>,
   ) {
-    return this.service.changerStatut(id, d);
+    return this.service.changerStatut(id, d, utilisateurDe(req).nom);
   }
 }

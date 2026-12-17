@@ -7,6 +7,7 @@ import { enregistrerJeton } from '@/lib/api-gestion';
 
 export default function Connexion() {
   const router = useRouter();
+  const [identifiant, setIdentifiant] = useState('');
   const [mdp, setMdp] = useState('');
   const [voir, setVoir] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -20,10 +21,10 @@ export default function Connexion() {
       const r = await fetch('/api/auth/connexion', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ motDePasse: mdp }),
+        body: JSON.stringify({ identifiant, motDePasse: mdp }),
       });
       const corps = await r.json();
-      if (!r.ok) throw new Error(r.status === 401 ? 'Mot de passe incorrect.' : (corps.message ?? 'Connexion refusée'));
+      if (!r.ok) throw new Error(r.status === 401 ? 'Identifiant ou mot de passe incorrect.' : (corps.message ?? 'Connexion refusée'));
       enregistrerJeton(corps.jeton);
       router.replace('/gestion');
     } catch (err) {
@@ -44,7 +45,19 @@ export default function Connexion() {
         <p className="doux" style={{ textAlign: 'center', marginTop: 0 }}>
           Réservé à l&apos;équipe Sylla Ferme : commandes, stock, pertes et assistant.
         </p>
-        <label htmlFor="mdp">Mot de passe</label>
+        <label htmlFor="identifiant">Identifiant</label>
+        <input
+          id="identifiant"
+          required
+          value={identifiant}
+          onChange={(e) => setIdentifiant(e.target.value)}
+          autoComplete="username"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="ex. awa"
+        />
+        <label htmlFor="mdp" style={{ marginTop: 12, display: 'block' }}>Mot de passe</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <input
             id="mdp"
@@ -63,6 +76,10 @@ export default function Connexion() {
         <button className="bouton" style={{ width: '100%', marginTop: 16 }} disabled={envoi}>
           {envoi ? 'Connexion…' : 'Se connecter'}
         </button>
+        <p className="doux" style={{ fontSize: '0.9em' }}>
+          Compte principal : identifiant <strong>admin</strong> et le mot de passe choisi à l&apos;installation.
+          Les autres comptes sont créés par un administrateur dans « Utilisateurs ».
+        </p>
         <p className="doux" style={{ textAlign: 'center', marginBottom: 0 }}>
           <Link href="/">← Retour au site</Link>
         </p>

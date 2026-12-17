@@ -27,6 +27,36 @@ export const modePaiement = pgEnum('mode_paiement', [
 ]);
 export const statutPaiement = pgEnum('statut_paiement', ['en_attente', 'paye']);
 export const raisonPerte = pgEnum('raison_perte', ['casse', 'perime', 'tourne', 'autre']);
+export const roleUtilisateur = pgEnum('role_utilisateur', ['admin', 'employe']);
+
+/** Comptes de l'espace gestion, créés par un administrateur. */
+export const utilisateurs = pgTable('utilisateurs', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull(),
+  /** Ce que la personne tape pour se connecter (en minuscules). */
+  identifiant: text('identifiant').notNull().unique(),
+  motDePasseHash: text('mot_de_passe_hash').notNull(),
+  role: roleUtilisateur('role').notNull().default('employe'),
+  actif: boolean('actif').notNull().default(true),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Téléphones et ordinateurs qui reçoivent les notifications (Web Push). */
+export const abonnementsPush = pgTable('abonnements_push', {
+  id: serial('id').primaryKey(),
+  /** null = compte principal (mot de passe ADMIN_PASSWORD). */
+  utilisateurId: integer('utilisateur_id').references(() => utilisateurs.id, { onDelete: 'cascade' }),
+  endpoint: text('endpoint').notNull().unique(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Réglages enregistrés par l'application elle-même (ex. clés des notifications). */
+export const parametres = pgTable('parametres', {
+  cle: text('cle').primaryKey(),
+  valeur: text('valeur').notNull(),
+});
 
 export const produits = pgTable('produits', {
   id: serial('id').primaryKey(),
@@ -72,6 +102,9 @@ export const commandes = pgTable(
     dateLivraison: date('date_livraison').notNull(),
     adresse: text('adresse'),
     note: text('note'),
+    /** Nom de la dernière personne de l'équipe qui a changé le statut. */
+    modifieePar: text('modifiee_par'),
+    modifieeLe: timestamp('modifiee_le', { withTimezone: true }),
     creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('commandes_date_idx').on(t.dateLivraison)],

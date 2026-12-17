@@ -2,7 +2,9 @@ import { DynamicModule, Module, OnApplicationShutdown, Inject } from '@nestjs/co
 import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
 import { AssistantController, AssistantService } from './assistant/assistant';
-import { AuthController, AdminGuard } from './auth/auth';
+import { AdminGuard, AuthController, ConnecteGuard, MoiController } from './auth/auth';
+import { NotificationsController, NotificationsService } from './notifications/notifications';
+import { UtilisateursController, UtilisateursService } from './utilisateurs/utilisateurs';
 import { CommandesController, CommandesService } from './commandes/commandes';
 import { Config } from './config';
 import { CONFIG } from './commun/tokens';
@@ -26,6 +28,9 @@ export class AppModule implements OnApplicationShutdown {
       controllers: [
         SanteController,
         AuthController,
+        MoiController,
+        UtilisateursController,
+        NotificationsController,
         ProduitsController,
         CommandesController,
         StockController,
@@ -37,7 +42,10 @@ export class AppModule implements OnApplicationShutdown {
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: POOL, useValue: pool },
+        ConnecteGuard,
         AdminGuard,
+        UtilisateursService,
+        NotificationsService,
         ProduitsService,
         CommandesService,
         StockService,

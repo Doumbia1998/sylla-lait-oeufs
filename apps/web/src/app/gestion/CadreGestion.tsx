@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { deconnecter, jeton } from '@/lib/api-gestion';
+import { deconnecter, jeton, Utilisateur, utilisateurConnecte } from '@/lib/api-gestion';
+import { BoutonNotifications } from './Notifications';
 import styles from './gestion.module.css';
 
 const MENU = [
@@ -11,19 +12,25 @@ const MENU = [
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/pertes', label: 'Pertes' },
-  { href: '/gestion/produits', label: 'Produits et prix' },
   { href: '/gestion/assistant', label: 'Assistant IA' },
+  { href: '/gestion/produits', label: 'Produits et prix', admin: true },
+  { href: '/gestion/utilisateurs', label: 'Utilisateurs', admin: true },
 ];
 
 export function CadreGestion({ children }: { children: React.ReactNode }) {
   const chemin = usePathname();
   const router = useRouter();
   const [pret, setPret] = useState(false);
+  const [moi, setMoi] = useState<Utilisateur | null>(null);
   const page = chemin === '/gestion/connexion';
 
   useEffect(() => {
-    if (!page && !jeton()) router.replace('/gestion/connexion');
-    else setPret(true);
+    const u = utilisateurConnecte();
+    if (!page && (!jeton() || !u)) router.replace('/gestion/connexion');
+    else {
+      setMoi(u);
+      setPret(true);
+    }
   }, [page, router]);
 
   if (page) return <>{children}</>;
@@ -40,12 +47,18 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
           </span>
         </strong>
         <nav>
-          {MENU.map((m) => (
+          {MENU.filter((m) => !m.admin || moi?.role === 'admin').map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>
               {m.label}
             </Link>
           ))}
         </nav>
+        <BoutonNotifications />
+        {moi && (
+          <p className={styles.moi}>
+            Connecté : <strong>{moi.nom}</strong> · {moi.role === 'admin' ? 'administrateur' : 'employé'}
+          </p>
+        )}
         <button className={styles.sortir} onClick={deconnecter}>Se déconnecter</button>
       </aside>
       <main className={styles.contenu}>{children}</main>

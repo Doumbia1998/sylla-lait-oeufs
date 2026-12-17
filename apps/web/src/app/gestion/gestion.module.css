@@ -6,10 +6,14 @@
 .menu nav { display: flex; flex-direction: column; gap: 4px; }
 .menu nav a { color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 8px; }
 .menu nav a[aria-current='page'], .menu nav a:hover { background: rgba(255, 255, 255, 0.15); }
-.sortir { margin-top: auto; background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 10px; cursor: pointer; font: inherit; }
+.sortir { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 10px; cursor: pointer; font: inherit; }
 .contenu { padding: 24px; min-width: 0; }
 @media (max-width: 760px) {
   .cadre { grid-template-columns: 1fr; }
   .menu nav { flex-direction: row; flex-wrap: wrap; }
   .sortir { margin-top: 0; }
 }
+.notifs { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+.notifs p, .moi { margin: 0; font-size: 0.85em; opacity: 0.9; line-height: 1.4; }
+.notifs + .moi { margin-top: 0; }
+@media (max-width: 760px) { .notifs { margin-top: 0; } }

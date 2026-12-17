@@ -8,6 +8,22 @@ export function jeton(): string | null {
 export function enregistrerJeton(j: string) {
   localStorage.setItem(CLE, j);
 }
+export type Utilisateur = { id: number; nom: string; role: 'admin' | 'employe' };
+
+/** Personne connectée, lue dans le jeton (sans appel au serveur). */
+export function utilisateurConnecte(): Utilisateur | null {
+  const j = jeton();
+  if (!j) return null;
+  try {
+    const charge = j.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const p = JSON.parse(decodeURIComponent(escape(atob(charge)))) as { sub?: number; nom?: string; role?: string };
+    if (p.role !== 'admin' && p.role !== 'employe') return null;
+    return { id: p.sub ?? 0, nom: p.nom ?? 'Administrateur', role: p.role };
+  } catch {
+    return null;
+  }
+}
+
 export function deconnecter() {
   localStorage.removeItem(CLE);
   window.location.href = '/gestion/connexion';

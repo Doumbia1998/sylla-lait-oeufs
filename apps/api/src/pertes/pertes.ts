@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 import { desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { AdminGuard } from '../auth/auth';
+import { ConnecteGuard } from '../auth/auth';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { lots, pertes, produits } from '../db/schema';
@@ -69,7 +69,7 @@ export class PertesService {
 }
 
 @Controller('pertes')
-@UseGuards(AdminGuard)
+@UseGuards(ConnecteGuard)
 export class PertesController {
   constructor(@Inject(PertesService) private readonly service: PertesService) {}
 

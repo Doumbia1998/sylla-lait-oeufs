@@ -1,6 +1,6 @@
 import { Controller, Get, Inject, Injectable, UseGuards } from '@nestjs/common';
 import { and, eq, gte, lt, ne, sql } from 'drizzle-orm';
-import { AdminGuard } from '../auth/auth';
+import { ConnecteGuard } from '../auth/auth';
 import { Config } from '../config';
 import { debutDuMois, jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
@@ -69,7 +69,7 @@ export class TableauDeBordService {
 }
 
 @Controller('tableau-de-bord')
-@UseGuards(AdminGuard)
+@UseGuards(ConnecteGuard)
 export class TableauDeBordController {
   constructor(@Inject(TableauDeBordService) private readonly service: TableauDeBordService) {}
 

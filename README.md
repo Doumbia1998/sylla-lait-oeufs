@@ -13,12 +13,15 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
 
 - **Site vitrine** (`/`) : produits et prix lus dans la base, liens WhatsApp.
 - **Commander** (`/commander`) : panier, choix du paiement (Orange Money, Moov Money, Wave, à la livraison), coordonnées. Le téléphone garde le nom du client pour la prochaine fois.
-- **Gestion** (`/gestion`, protégée par mot de passe) :
+- **Gestion** (`/gestion`, lien « Espace gestion » en bas du site) :
+  - comptes : le compte principal (identifiant `admin`, mot de passe `ADMIN_PASSWORD`) crée les comptes de l'équipe dans « Utilisateurs », avec le rôle administrateur (tout) ou employé (sans prix ni comptes) ;
+  - notifications : chaque appareil active « Activer les notifications » et reçoit une alerte à chaque nouvelle commande (Web Push : Android, ordinateur, et iPhone avec iOS 16.4+ une fois l'application ajoutée à l'écran d'accueil). Les clés sont créées automatiquement et gardées dans la base ;
+  - produits et prix : prix de vente, coût d'achat, produit visible ou caché ;
   - tableau de bord : ventes et commandes du jour, lots à écouler dans les 12 h, marge nette du mois ;
-  - commandes : liste par date, statut, « Marquer payé ». Une commande livrée retire les produits du stock, en commençant par les lots qui expirent le plus tôt ;
+  - commandes : liste par date, qui a commandé (nom, téléphone, WhatsApp, quartier, heure), statut, « Marquer payé », nom de la personne qui a fait la dernière mise à jour. La liste se rafraîchit toute seule. Une commande livrée retire les produits du stock, en commençant par les lots qui expirent le plus tôt ;
   - stock : saisie d'une collecte (crée un lot avec sa date d'expiration), stock par produit et seuil d'alerte ;
   - pertes : œufs cassés, lait périmé ou tourné, avec leur coût dans les marges.
-  - assistant IA : questions écrites ou au micro (ventes du jour, lait à écouler, œufs cassés, pertes et marge), réponse vocale, écrite ou les deux. Avec une clé Claude (`ANTHROPIC_API_KEY` dans `/opt/sylla/.env`), l'assistant répond à toutes les questions ; sans clé, il donne des réponses intégrées aux questions courantes.
+  - assistant IA : questions écrites ou au micro (ventes du jour, lait à écouler, œufs cassés, pertes et marge), réponse vocale, écrite ou les deux. Avec une clé Claude (`ANTHROPIC_API_KEY` dans `/opt/sylla/deploy/.env`), l'assistant répond à toutes les questions ; sans clé, il donne des réponses intégrées aux questions courantes.
 
 **Prochaines étapes :** paiement mobile money en ligne, messages WhatsApp (confirmation, bilan du soir, alertes), abonnements, tournées de livraison.
 

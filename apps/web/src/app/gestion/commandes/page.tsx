@@ -13,6 +13,10 @@ type Commande = {
   modePaiement: string;
   totalFcfa: number;
   adresse: string | null;
+  note: string | null;
+  creeLe: string;
+  modifieePar: string | null;
+  modifieeLe: string | null;
   client: { nom: string; telephone: string; quartier: string | null };
   lignes: { nom: string; format: string; quantite: number }[];
 };
@@ -24,6 +28,10 @@ const STATUTS: { id: Statut; label: string; classe: string }[] = [
   { id: 'annulee', label: 'Annulée', classe: 'rouge' },
 ];
 
+const heure = (iso: string) =>
+  new Intl.DateTimeFormat('fr-FR', { timeZone: 'Africa/Bamako', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const whatsapp = (t: string) => `https://wa.me/223${t.replace(/^\+?223/, '')}`;
+
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
 
 export default function Commandes() {
@@ -34,7 +42,12 @@ export default function Commandes() {
   const charger = useCallback(() => {
     apiGestion<Commande[]>(`/commandes?date=${date}`).then(setListe).catch((e) => setErreur(e.message));
   }, [date]);
-  useEffect(charger, [charger]);
+  useEffect(() => {
+    charger();
+    // Les nouvelles commandes apparaissent toutes seules (toutes les 30 secondes).
+    const minuterie = setInterval(charger, 30_000);
+    return () => clearInterval(minuterie);
+  }, [charger]);
 
   async function maj(id: number, d: Partial<Pick<Commande, 'statut' | 'statutPaiement'>>) {
     if (d.statut === 'livree' && !confirm('Marquer comme livrée ? Le stock sera mis à jour.')) return;
@@ -70,8 +83,11 @@ export default function Commandes() {
                   <td>
                     <strong>{c.client.nom}</strong><br />
                     <a href={`tel:${c.client.telephone}`}>{telephone(c.client.telephone)}</a>
+                    {' · '}<a href={whatsapp(c.client.telephone)} target="_blank" rel="noreferrer">WhatsApp</a>
                     {c.client.quartier && <><br /><span className="doux">{c.client.quartier}</span></>}
                     {c.adresse && <><br /><span className="doux">{c.adresse}</span></>}
+                    <br /><span className="doux">Commandée sur le site à {heure(c.creeLe)}</span>
+                    {c.note && <><br /><em>« {c.note} »</em></>}
                   </td>
                   <td>{c.lignes.map((l, i) => <div key={i}>{l.quantite} × {l.nom} {l.format}</div>)}</td>
                   <td>{fcfa(c.totalFcfa)}</td>
@@ -87,6 +103,11 @@ export default function Commandes() {
                     <select value={c.statut} aria-label={`Statut de la commande ${c.id}`} onChange={(e) => maj(c.id, { statut: e.target.value as Statut })} disabled={c.statut === 'livree'}>
                       {STATUTS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
                     </select>
+                    {c.modifieePar && c.modifieeLe && (
+                      <div className="doux" style={{ fontSize: '0.85em', marginTop: 4 }}>
+                        Par {c.modifieePar} à {heure(c.modifieeLe)}
+                      </div>
+                    )}
                   </td>
                 </tr>
               ))}

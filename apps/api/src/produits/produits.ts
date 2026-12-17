@@ -14,7 +14,7 @@ import {
 } from '@nestjs/common';
 import { asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { AdminGuard } from '../auth/auth';
+import { AdminGuard, ConnecteGuard } from '../auth/auth';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { produits } from '../db/schema';
@@ -76,7 +76,7 @@ export class ProduitsController {
   }
 
   @Get('gestion')
-  @UseGuards(AdminGuard)
+  @UseGuards(ConnecteGuard)
   tous(@Query('tous') tous?: string) {
     return this.service.lister(tous === '1');
   }

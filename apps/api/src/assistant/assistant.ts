@@ -2,7 +2,7 @@ import { Body, Controller, Inject, Injectable, Logger, Post, UseGuards } from '@
 import Anthropic from '@anthropic-ai/sdk';
 import { and, eq, gte, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { AdminGuard } from '../auth/auth';
+import { ConnecteGuard } from '../auth/auth';
 import { Config } from '../config';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
@@ -143,7 +143,7 @@ export class AssistantService {
 }
 
 @Controller('assistant')
-@UseGuards(AdminGuard)
+@UseGuards(ConnecteGuard)
 export class AssistantController {
   constructor(@Inject(AssistantService) private readonly service: AssistantService) {}
 
