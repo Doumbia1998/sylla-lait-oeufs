@@ -89,3 +89,31 @@ main > section { margin-bottom: 48px; }
   font-size: 1.2rem;
   opacity: 0.8;
 }
+
+/* ---- Téléphone : tableaux en cartes ---- */
+@media (max-width: 640px) {
+  table:not(.sans-titres) thead { display: none; }
+  table:not(.sans-titres), table:not(.sans-titres) tbody, table:not(.sans-titres) tr, table:not(.sans-titres) td { display: block; width: 100%; }
+  table:not(.sans-titres) tr {
+    background: #fff; border: 1px solid var(--bord); border-radius: 12px;
+    padding: 6px 12px; margin-bottom: 10px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.05);
+  }
+  table:not(.sans-titres) td {
+    border: 0; padding: 7px 0; text-align: right; border-bottom: 1px dashed #eee; overflow-wrap: anywhere;
+  }
+  table:not(.sans-titres) td::after { content: ''; display: block; clear: both; }
+  table:not(.sans-titres) td:last-child { border-bottom: 0; }
+  table:not(.sans-titres) td:empty { display: none; }
+  table:not(.sans-titres) td::before {
+    content: attr(data-label); float: left; margin-right: 12px; font-size: 0.82em; color: var(--texte-doux);
+    font-weight: 600; text-align: left; max-width: 45%; padding-top: 2px;
+  }
+  table:not(.sans-titres) td[data-label='']::before { display: none; }
+  table:not(.sans-titres) td select { width: auto; max-width: 62%; min-height: 38px; padding: 6px 8px; }
+  a[href^='tel:'] { white-space: nowrap; }
+  .carte { padding: 14px; border-radius: 12px; }
+  .carte:has(> table), .carte:has(> h2 + table) { background: transparent; border: 0; padding: 0; }
+  h1 { font-size: 1.6rem; }
+  h2 { font-size: 1.2rem; }
+  .bouton { padding: 10px 16px; }
+}

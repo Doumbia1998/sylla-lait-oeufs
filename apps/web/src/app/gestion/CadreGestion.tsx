@@ -10,6 +10,7 @@ import styles from './gestion.module.css';
 const MENU = [
   { href: '/gestion', label: 'Tableau de bord' },
   { href: '/gestion/commandes', label: 'Commandes' },
+  { href: '/gestion/rapports', label: 'Rapports (PDF)' },
   { href: '/gestion/livreurs', label: 'Livreurs' },
   { href: '/gestion/grands-clients', label: 'Grands clients' },
   { href: '/gestion/stock', label: 'Stock et lots' },
@@ -25,6 +26,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [pret, setPret] = useState(false);
   const [moi, setMoi] = useState<Utilisateur | null>(null);
+  const [ouvert, setOuvert] = useState(false);
   const page = chemin === '/gestion/connexion';
 
   useEffect(() => {
@@ -36,13 +38,24 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
       setPret(true);
     }
   }, [page, router]);
+  useEffect(() => setOuvert(false), [chemin]);
 
   if (page) return <>{children}</>;
   if (!pret) return null;
 
+  const liens = moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin');
+  const titrePage = liens.find((m) => m.href === chemin)?.label ?? 'Gestion';
+
   return (
     <div className={styles.cadre}>
-      <aside className={styles.menu}>
+      <header className={styles.barre}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/icones/marque.svg" alt="" width={34} height={34} />
+        <span className={styles.page}>{titrePage}</span>
+        <button className={styles.burger} onClick={() => setOuvert(true)} aria-expanded={ouvert} aria-controls="menu-gestion">☰ Menu</button>
+      </header>
+      {ouvert && <div className={styles.voile} onClick={() => setOuvert(false)} />}
+      <aside id="menu-gestion" className={`${styles.menu} ${ouvert ? styles.ouvert : ''}`}>
         <strong className={styles.titre}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/icones/marque.svg" alt="" width={40} height={40} />
@@ -51,7 +64,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
           </span>
         </strong>
         <nav>
-          {(moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin')).map((m) => (
+          {liens.map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>
               {m.label}
             </Link>

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { EnregistrerSW } from '@/components/EnregistrerSW';
+import { TablesMobiles } from '@/components/TablesMobiles';
 
 export const metadata: Metadata = {
   title: 'Sylla Ferme - Lait et Œufs',
@@ -24,6 +25,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
       <body>
         {children}
         <EnregistrerSW />
+        <TablesMobiles />
       </body>
     </html>
   );

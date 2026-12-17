@@ -1,6 +1,7 @@
 export function fcfa(n: number | null | undefined): string {
   if (n == null) return 'Prix sur demande';
-  return `${n.toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ')} FCFA`;
+  // Espaces insécables : « 1 000 FCFA » ne se coupe jamais sur deux lignes.
+  return `${n.toLocaleString('fr-FR').replace(/\u202f|\u00a0| /g, '\u00a0')}\u00a0FCFA`;
 }
 
 /** 76112233 → 76 11 22 33 */

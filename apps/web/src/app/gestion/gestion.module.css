@@ -1,5 +1,5 @@
 .cadre { display: grid; grid-template-columns: 220px 1fr; min-height: 100vh; background: var(--fond-gestion); }
-.menu { background: var(--bleu-fonce); color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 16px; }
+.menu { background: var(--bleu-fonce); color: #fff; padding: 20px 14px; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto; }
 .titre { font-size: 1.05em; display: flex; align-items: center; gap: 10px; }
 .titre img { border-radius: 10px; flex: none; }
 .titre small { display: block; font-weight: 400; opacity: 0.8; font-size: 0.85em; }
@@ -8,12 +8,30 @@
 .menu nav a[aria-current='page'], .menu nav a:hover { background: rgba(255, 255, 255, 0.15); }
 .sortir { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 8px; padding: 10px; cursor: pointer; font: inherit; }
 .contenu { padding: 24px; min-width: 0; }
-@media (max-width: 760px) {
-  .cadre { grid-template-columns: 1fr; }
-  .menu nav { flex-direction: row; flex-wrap: wrap; }
-  .sortir { margin-top: 0; }
-}
 .notifs { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
 .notifs p, .moi { margin: 0; font-size: 0.85em; opacity: 0.9; line-height: 1.4; }
 .notifs + .moi { margin-top: 0; }
-@media (max-width: 760px) { .notifs { margin-top: 0; } }
+.barre, .voile { display: none; }
+
+/* Téléphone : barre du haut compacte, menu qui glisse depuis la gauche. */
+@media (max-width: 760px) {
+  .cadre { grid-template-columns: 1fr; }
+  .barre {
+    display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 30;
+    background: var(--bleu-fonce); color: #fff; padding: 10px 14px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+  }
+  .barre img { border-radius: 8px; flex: none; }
+  .barre .page { flex: 1; font-weight: 700; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .burger {
+    background: rgba(255,255,255,.12); color: #fff; border: 0; border-radius: 10px;
+    font: inherit; font-weight: 600; padding: 8px 12px; min-height: 40px; cursor: pointer;
+  }
+  .menu {
+    position: fixed; z-index: 50; top: 0; left: 0; bottom: 0; height: auto; width: min(84vw, 300px);
+    transform: translateX(-105%); transition: transform 0.22s ease; box-shadow: 4px 0 24px rgb(0 0 0 / 0.3);
+  }
+  .menu.ouvert { transform: none; }
+  .voile { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 0.4); }
+  .contenu { padding: 16px 12px 80px; }
+  .notifs { margin-top: 8px; }
+}
