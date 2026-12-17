@@ -9,7 +9,7 @@ type Compte = { id: number; nom: string; identifiant: string; role: Role; actif:
 const ROLES: { id: Role; label: string; aide: string }[] = [
   { id: 'employe', label: 'Employé', aide: 'commandes, stock, pertes, assistant' },
   { id: 'admin', label: 'Administrateur', aide: 'tout, y compris les prix et les comptes' },
-  { id: 'livreur', label: 'Livreur', aide: 'seulement ses livraisons du jour (à créer plutôt dans « Livreurs »)' },
+  { id: 'livreur', label: 'Livreur', aide: "seulement ses livraisons. Important : créez plutôt le livreur dans le menu « Livreurs » ; si vous créez le compte ici, reliez-le ensuite au livreur avec le bouton « Relier un compte » du menu « Livreurs »" },
 ];
 
 /** Comptes de l'équipe : création, rôle, mot de passe, désactivation. */

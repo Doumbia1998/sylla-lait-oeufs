@@ -15,7 +15,8 @@
 
 /* Téléphone : barre du haut compacte, menu qui glisse depuis la gauche. */
 @media (max-width: 760px) {
-  .cadre { grid-template-columns: 1fr; }
+  /* align-content : sans cela, sur une page courte, la barre du haut s'étire sur tout l'écran. */
+  .cadre { grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-content: start; }
   .barre {
     display: flex; align-items: center; gap: 10px; position: sticky; top: 0; z-index: 30;
     background: var(--bleu-fonce); color: #fff; padding: 10px 14px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);

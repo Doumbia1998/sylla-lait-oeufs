@@ -12,11 +12,12 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Put,
   Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { AdminGuard, ConnecteGuard, EquipeGuard, hacherMotDePasse, IDENTIFIANT_PRINCIPAL, utilisateurDe } from '../auth/auth';
 import { CommandesService } from '../commandes/commandes';
@@ -58,6 +59,20 @@ export const nouveauLivreurSchema = z.object({
     .optional(),
   motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200).optional(),
 });
+const compteLivreurSchema = z.object({
+  identifiant: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9._-]{3,30}$/, "L'identifiant : 3 à 30 lettres sans accent, chiffres, point ou tiret"),
+  motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200).optional(),
+});
+/** Compare deux noms sans tenir compte des majuscules, accents et espaces en trop. */
+export const memeNom = (a: string, b: string) => {
+  const n = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return n(a) === n(b);
+};
+
 const modifLivreurSchema = z.object({
   nom: z.string().trim().min(2).max(80).optional(),
   type: z.enum(['ferme', 'externe']).optional(),
@@ -180,9 +195,59 @@ export class LivreursService {
 
   // ---- Côté livreur ----
   private async livreurDe(utilisateurId: number) {
-    const [l] = await this.db.select().from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
-    if (!l || !l.actif) throw new ForbiddenException("Ce compte n'est pas un livreur actif");
+    let [l] = await this.db.select().from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
+    if (!l) {
+      // Compte créé dans « Utilisateurs » : on le relie au livreur qui porte le même nom, s'il n'y en a qu'un.
+      const [u] = await this.db.select().from(utilisateurs).where(eq(utilisateurs.id, utilisateurId));
+      const libres = u ? (await this.db.select().from(livreurs).where(isNull(livreurs.utilisateurId))).filter((x) => memeNom(x.nom, u.nom)) : [];
+      if (libres.length === 1) {
+        [l] = await this.db.update(livreurs).set({ utilisateurId }).where(eq(livreurs.id, libres[0].id)).returning();
+      }
+    }
+    if (!l) {
+      throw new ForbiddenException(
+        "Ce compte n'est relié à aucun livreur. L'administrateur doit ouvrir le menu « Livreurs » et toucher « Relier un compte » à côté du livreur.",
+      );
+    }
+    if (!l.actif) throw new ForbiddenException("Ce livreur est désactivé. Demandez à l'administrateur de le réactiver.");
     return l;
+  }
+
+  /** Comptes de rôle livreur qui ne sont reliés à aucun livreur. */
+  async comptesLibres() {
+    const lies = (await this.db.select({ u: livreurs.utilisateurId }).from(livreurs)).map((x) => x.u).filter((x): x is number => x != null);
+    const comptes = await this.db
+      .select({ id: utilisateurs.id, nom: utilisateurs.nom, identifiant: utilisateurs.identifiant })
+      .from(utilisateurs)
+      .where(eq(utilisateurs.role, 'livreur'));
+    return comptes.filter((c) => !lies.includes(c.id));
+  }
+
+  /** Relier un livreur à un compte existant (de rôle livreur) ou lui créer un compte. */
+  async relierCompte(id: number, d: z.infer<typeof compteLivreurSchema>) {
+    const [l] = await this.db.select().from(livreurs).where(eq(livreurs.id, id));
+    if (!l) throw new NotFoundException('Livreur introuvable');
+    const [existant] = await this.db.select().from(utilisateurs).where(eq(utilisateurs.identifiant, d.identifiant));
+    let utilisateurId: number;
+    if (existant) {
+      if (existant.role !== 'livreur') throw new ConflictException(`« ${d.identifiant} » est un compte ${existant.role === 'admin' ? 'administrateur' : 'employé'}, pas un compte livreur`);
+      const [deja] = await this.db.select().from(livreurs).where(eq(livreurs.utilisateurId, existant.id));
+      if (deja && deja.id !== id) throw new ConflictException(`Le compte « ${d.identifiant} » est déjà relié à ${deja.nom}`);
+      utilisateurId = existant.id;
+      await this.db
+        .update(utilisateurs)
+        .set({ actif: true, ...(d.motDePasse ? { motDePasseHash: await hacherMotDePasse(d.motDePasse) } : {}) })
+        .where(eq(utilisateurs.id, existant.id));
+    } else {
+      if (!d.motDePasse) throw new BadRequestException('Choisissez un mot de passe (8 caractères ou plus) pour ce nouveau compte');
+      const [u] = await this.db
+        .insert(utilisateurs)
+        .values({ nom: l.nom, identifiant: d.identifiant, role: 'livreur', motDePasseHash: await hacherMotDePasse(d.motDePasse) })
+        .returning();
+      utilisateurId = u.id;
+    }
+    await this.db.update(livreurs).set({ utilisateurId }).where(eq(livreurs.id, id));
+    return { ok: true, identifiant: d.identifiant };
   }
 
   async mesLivraisons(utilisateurId: number, j?: string) {
@@ -292,6 +357,18 @@ export class LivreursController {
   @UseGuards(AdminGuard)
   creer(@Body(new ZodPipe(nouveauLivreurSchema)) d: z.infer<typeof nouveauLivreurSchema>) {
     return this.service.creer(d);
+  }
+
+  @Get('livreurs/comptes-libres')
+  @UseGuards(AdminGuard)
+  comptesLibres() {
+    return this.service.comptesLibres();
+  }
+
+  @Put('livreurs/:id/compte')
+  @UseGuards(AdminGuard)
+  relierCompte(@Param('id', ParseIntPipe) id: number, @Body(new ZodPipe(compteLivreurSchema)) d: z.infer<typeof compteLivreurSchema>) {
+    return this.service.relierCompte(id, d);
   }
 
   @Patch('livreurs/:id')

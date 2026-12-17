@@ -51,3 +51,11 @@ describe('frais de livraison des grands clients', () => {
     expect(fraisDeLivraison(500, 50, undefined)).toBe(500);
   });
 });
+
+import { memeNom } from '../src/livreurs/livreurs';
+describe('relier un compte livreur', () => {
+  it('reconnaît le même nom malgré accents, majuscules et espaces', () => {
+    expect(memeNom('Seydou  Konaté', 'seydou konate')).toBe(true);
+    expect(memeNom('Moussa', 'Moussa Traoré')).toBe(false);
+  });
+});

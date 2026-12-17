@@ -27,15 +27,21 @@ const whatsapp = (t: string) => `https://wa.me/223${t.replace(/^\+?223/, '')}`;
 
 /** Écran du livreur : ses livraisons du jour et l'argent à remettre. */
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
+const demain = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date(Date.now() + 86400_000));
 
 export default function MesLivraisons() {
   const [jour, setJour] = useState(aujourdhui);
   const { rafraichir } = useCompteur();
   const [d, setD] = useState<Donnees | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [nbDemain, setNbDemain] = useState(0);
 
   const charger = useCallback(() => {
     apiGestion<Donnees>(`/mes-livraisons?jour=${jour}`).then(setD).catch((e) => setErreur(e.message));
+    // Les commandes du site sont livrées le lendemain : on annonce celles de demain.
+    apiGestion<Donnees>(`/mes-livraisons?jour=${demain()}`)
+      .then((x) => setNbDemain(x.livraisons.filter((l) => l.statut !== 'livree' && l.statut !== 'annulee').length))
+      .catch(() => {});
   }, [jour]);
   useEffect(() => {
     charger();
@@ -66,6 +72,11 @@ export default function MesLivraisons() {
       <h1>Mes livraisons</h1>
       <label style={{ display: 'block', marginBottom: 12 }}>Jour <input type="date" value={jour} onChange={(e) => setJour(e.target.value)} /></label>
       {erreur && <p className="erreur" role="alert">{erreur}</p>}
+      {nbDemain > 0 && jour !== demain() && (
+        <button className="carte" onClick={() => setJour(demain())} style={{ width: '100%', textAlign: 'left', marginBottom: 12, borderColor: 'var(--bleu)', background: 'var(--bleu-clair)', cursor: 'pointer', font: 'inherit' }}>
+          📦 <strong>Demain : {nbDemain} livraison{nbDemain > 1 ? 's' : ''}</strong> déjà attribuée{nbDemain > 1 ? 's' : ''}. Touchez pour voir.
+        </button>
+      )}
       <div className="grille" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginBottom: 16 }}>
         <div className="carte"><div className="doux">Livrées</div><strong style={{ fontSize: '1.4em' }}>{s.livrees} / {s.courses}</strong></div>
         <div className="carte"><div className="doux">Encaissé</div><strong style={{ fontSize: '1.4em' }}>{fcfa(s.encaisseFcfa)}</strong></div>

@@ -34,6 +34,8 @@ export default function Livreurs() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [nouveau, setNouveau] = useState({ nom: '', telephone: '', type: 'ferme', identifiant: '', motDePasse: '' });
   const [zone, setZone] = useState({ nom: '', frais: '' });
+  const [libres, setLibres] = useState<{ id: number; nom: string; identifiant: string }[]>([]);
+  const [relier, setRelier] = useState<{ id: number; identifiant: string; motDePasse: string } | null>(null);
 
   const charger = useCallback(() => {
     apiGestion<{ livreurs: Ligne[] }>(`/livreurs/situation?jour=${jour}`).then((r) => setSituation(r.livreurs)).catch((e) => setErreur(e.message));
@@ -61,6 +63,16 @@ export default function Livreurs() {
     if (v && Number(entier(v)) > 0) {
       action(() => apiGestion(`/livreurs/${l.id}/versements`, { method: 'POST', body: JSON.stringify({ montantFcfa: Number(entier(v)), jour }) }), `Versement de ${fcfa(Number(entier(v)))} enregistré pour ${l.nom}.`);
     }
+  }
+
+  async function relierCompte(e: React.FormEvent, l: Livreur) {
+    e.preventDefault();
+    if (!relier) return;
+    const fait = await action(
+      () => apiGestion(`/livreurs/${l.id}/compte`, { method: 'PUT', body: JSON.stringify({ identifiant: relier.identifiant, motDePasse: relier.motDePasse || undefined }) }),
+      `${l.nom} est relié au compte « ${relier.identifiant.trim().toLowerCase()} ». Il se reconnecte et voit ses livraisons.`,
+    );
+    if (fait) setRelier(null);
   }
 
   async function creerLivreur(e: React.FormEvent) {
@@ -128,7 +140,7 @@ export default function Livreurs() {
                   <td>{z.nom}</td>
                   <td><strong>{fcfa(z.fraisFcfa)}</strong></td>
                   {admin && (
-                    <td style={{ whiteSpace: 'nowrap' }}>
+                    <td>
                       <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => {
                         const v = window.prompt(`Frais de livraison pour ${z.nom} (FCFA) :`, String(z.fraisFcfa));
                         if (v !== null) action(() => apiGestion(`/zones/${z.id}`, { method: 'PATCH', body: JSON.stringify({ fraisFcfa: Number(entier(v) || 0) }) }), 'Frais changés.');
@@ -157,14 +169,41 @@ export default function Livreurs() {
             <tbody>
               {livreurs.map((l) => (
                 <tr key={l.id} style={{ opacity: l.actif ? 1 : 0.5 }}>
-                  <td><strong>{l.nom}</strong><br /><span className="doux">{l.type === 'ferme' ? 'Livreur de la ferme' : 'Externe (commissionné)'}{l.identifiant ? ` · identifiant ${l.identifiant}` : ''}</span></td>
+                  <td>
+                    <strong>{l.nom}</strong><br /><span className="doux">{l.type === 'ferme' ? 'Livreur de la ferme' : 'Externe (commissionné)'}</span>
+                    <br />
+                    {l.identifiant ? <span className="pastille vert">Compte : {l.identifiant}</span> : <span className="pastille rouge">Pas de compte : ne voit pas ses livraisons</span>}
+                    {admin && relier?.id === l.id && (
+                      <form onSubmit={(e) => relierCompte(e, l)} style={{ display: 'grid', gap: 6, marginTop: 8, textAlign: 'left' }}>
+                        <label style={{ margin: 0 }}>Identifiant du compte
+                          <input required list="comptes-libres" value={relier.identifiant} onChange={(e) => setRelier({ ...relier, identifiant: e.target.value })} placeholder="ex. seydou" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+                        </label>
+                        <label style={{ margin: 0 }}>Mot de passe (obligatoire pour un nouveau compte)
+                          <input minLength={8} value={relier.motDePasse} onChange={(e) => setRelier({ ...relier, motDePasse: e.target.value })} placeholder="vide = garder l'ancien" autoComplete="new-password" />
+                        </label>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button className="bouton">Relier</button>
+                          <button type="button" className="bouton clair" onClick={() => setRelier(null)}>Annuler</button>
+                        </div>
+                      </form>
+                    )}
+                  </td>
                   {admin && (
-                    <td><button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => action(() => apiGestion(`/livreurs/${l.id}`, { method: 'PATCH', body: JSON.stringify({ actif: !l.actif }) }), l.actif ? `${l.nom} désactivé.` : `${l.nom} réactivé.`)}>{l.actif ? 'Désactiver' : 'Réactiver'}</button></td>
+                    <td>
+                      {relier?.id !== l.id && (
+                        <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, margin: '0 6px 6px 0' }} onClick={() => {
+                          setRelier({ id: l.id, identifiant: l.identifiant ?? '', motDePasse: '' });
+                          apiGestion<typeof libres>('/livreurs/comptes-libres').then(setLibres).catch(() => {});
+                        }}>{l.identifiant ? 'Changer le compte' : 'Relier un compte'}</button>
+                      )}
+                      <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => action(() => apiGestion(`/livreurs/${l.id}`, { method: 'PATCH', body: JSON.stringify({ actif: !l.actif }) }), l.actif ? `${l.nom} désactivé.` : `${l.nom} réactivé.`)}>{l.actif ? 'Désactiver' : 'Réactiver'}</button>
+                    </td>
                   )}
                 </tr>
               ))}
             </tbody>
           </table>
+          <datalist id="comptes-libres">{libres.map((c) => <option key={c.id} value={c.identifiant}>{c.nom}</option>)}</datalist>
           {admin && (
             <form onSubmit={creerLivreur} style={{ display: 'grid', gap: 8, marginTop: 12 }}>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
