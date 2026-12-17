@@ -33,7 +33,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const u = utilisateurConnecte();
     if (!page && (!jeton() || !u)) router.replace('/gestion/connexion');
-    else if (u?.role === 'livreur' && chemin !== '/gestion/livraisons' && !page) router.replace('/gestion/livraisons');
+    else if (u?.role === 'livreur' && chemin !== '/gestion/livraisons' && chemin !== '/gestion/rapports' && !page) router.replace('/gestion/livraisons');
     else {
       setMoi(u);
       setPret(true);
@@ -44,7 +44,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   if (page) return <>{children}</>;
   if (!pret) return null;
 
-  const liens = moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin');
+  const liens = moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }, { href: '/gestion/rapports', label: 'Mon rapport (PDF)' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin');
   const titrePage = liens.find((m) => m.href === chemin)?.label ?? 'Gestion';
 
   const estLivreur = moi?.role === 'livreur';

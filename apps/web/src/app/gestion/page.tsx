@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useMiseAJourAuto } from './Cloche';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa } from '@/lib/format';
 
@@ -17,9 +18,11 @@ export default function TableauDeBord() {
   const [r, setR] = useState<Resume | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
 
-  useEffect(() => {
+  const charger = useCallback(() => {
     apiGestion<Resume>('/tableau-de-bord').then(setR).catch((e) => setErreur(e.message));
   }, []);
+  useEffect(charger, [charger]);
+  useMiseAJourAuto(charger);
 
   if (erreur) return <p className="erreur">{erreur}</p>;
   if (!r) return <p className="doux">Chargement…</p>;

@@ -17,10 +17,13 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { AdminGuard, ConnecteGuard, EquipeGuard, hacherMotDePasse, IDENTIFIANT_PRINCIPAL, utilisateurDe } from '../auth/auth';
 import { CommandesService } from '../commandes/commandes';
+import { jourEffectif, jourEffectifEntre } from '../commandes/jour-effectif';
+import { NotificationsService } from '../notifications/notifications';
+import { fcfaTexte } from '../rapports/document';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
@@ -91,6 +94,7 @@ export class LivreursService {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(CommandesService) private readonly commandesService: CommandesService,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
   ) {}
 
   jour(j?: string) {
@@ -170,7 +174,7 @@ export class LivreursService {
     const courses = await this.db
       .select()
       .from(commandes)
-      .where(and(inArray(commandes.livreurId, ids), eq(commandes.dateLivraison, jour)));
+      .where(and(inArray(commandes.livreurId, ids), jourEffectifEntre(this.config.TZ_ENTREPRISE, jour, jour)));
     const versements = await this.db
       .select()
       .from(versementsLivreurs)
@@ -269,7 +273,7 @@ export class LivreursService {
       .from(commandes)
       .innerJoin(clients, eq(clients.id, commandes.clientId))
       .leftJoin(zones, eq(zones.id, commandes.zoneId))
-      .where(and(eq(commandes.livreurId, l.id), eq(commandes.dateLivraison, jour)))
+      .where(and(eq(commandes.livreurId, l.id), or(eq(commandes.dateLivraison, jour), jourEffectifEntre(this.config.TZ_ENTREPRISE, jour, jour))))
       .orderBy(asc(commandes.id));
     const lignes = liste.length
       ? await this.db
@@ -285,7 +289,8 @@ export class LivreursService {
     return {
       jour,
       livreur: { nom: l.nom, type: l.type },
-      situation: situationLivreur(liste.map((x) => x.c), versements.map((v) => v.montantFcfa), l.type),
+      // L'argent compte le jour où la livraison a été faite.
+      situation: situationLivreur(liste.map((x) => x.c).filter((c) => jourEffectif(c, this.config.TZ_ENTREPRISE) === jour), versements.map((v) => v.montantFcfa), l.type),
       livraisons: liste.map(({ c, client, zone }) => ({
         id: c.id,
         statut: c.statut,
@@ -311,7 +316,7 @@ export class LivreursService {
     if (c.statut === 'livree' || c.statut === 'annulee') throw new BadRequestException('Cette commande est déjà terminée');
     const du = aEncaisser(c, l.type);
     const encaisse = d.statut === 'livree' ? (d.encaisseFcfa ?? du) : undefined;
-    return this.commandesService.changerStatut(
+    const resultat = await this.commandesService.changerStatut(
       id,
       {
         statut: d.statut,
@@ -321,6 +326,16 @@ export class LivreursService {
       },
       nomLivreur,
     );
+    if (d.statut === 'livree') {
+      const [client] = await this.db.select({ nom: clients.nom }).from(clients).where(eq(clients.id, c.clientId));
+      void this.notifications.envoyerATous({
+        titre: `Livrée : commande n° ${id}`,
+        corps: `${l.nom} a livré ${client?.nom ?? 'le client'}${encaisse ? ` · encaissé ${fcfaTexte(encaisse)}` : ''}`,
+        url: '/gestion/commandes',
+        tag: `livree-${id}`,
+      });
+    }
+    return resultat;
   }
 }
 

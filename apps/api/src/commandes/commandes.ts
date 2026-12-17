@@ -22,7 +22,7 @@ import { jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, livreurs, lots, produits, zones } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, lots, produits, versementsLivreurs, zones } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications';
 import { disponibilites, messageStockInsuffisant, verificationStockActive } from '../stock/disponibilite';
 
@@ -195,9 +195,11 @@ export class CommandesService {
    * Livreur : ses livraisons du jour (et en retard) pas encore faites.
    */
   async compteur(utilisateurId: number, role: string) {
+    // « version » change dès qu'une commande est créée ou modifiée : les pages se mettent alors à jour toutes seules.
+    const version = sql<string>`coalesce(max(greatest(${commandes.creeLe}, coalesce(${commandes.modifieeLe}, ${commandes.creeLe})))::text, '') || ':' || count(*)::text`;
     if (role === 'livreur') {
       const [l] = await this.db.select({ id: livreurs.id }).from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
-      if (!l) return { nombre: 0, derniereId: 0 };
+      if (!l) return { nombre: 0, derniereId: 0, version: '' };
       const [r] = await this.db
         .select({ n: sql<number>`count(*)::int`, d: max(commandes.id) })
         .from(commandes)
@@ -205,17 +207,19 @@ export class CommandesService {
           and(
             eq(commandes.livreurId, l.id),
             inArray(commandes.statut, ['a_preparer', 'en_route']),
-            lte(commandes.dateLivraison, jourActuel(this.config.TZ_ENTREPRISE)),
+            lte(commandes.dateLivraison, lendemain(jourActuel(this.config.TZ_ENTREPRISE))),
           ),
         );
-      return { nombre: r?.n ?? 0, derniereId: r?.d ?? 0 };
+      const [v] = await this.db.select({ v: version }).from(commandes).where(eq(commandes.livreurId, l.id));
+      return { nombre: r?.n ?? 0, derniereId: r?.d ?? 0, version: v?.v ?? '' };
     }
     const [r] = await this.db
       .select({ n: sql<number>`count(*)::int` })
       .from(commandes)
       .where(and(eq(commandes.statut, 'a_preparer'), isNull(commandes.livreurId)));
-    const [d] = await this.db.select({ d: max(commandes.id) }).from(commandes);
-    return { nombre: r?.n ?? 0, derniereId: d?.d ?? 0 };
+    const [d] = await this.db.select({ d: max(commandes.id), v: version }).from(commandes);
+    const [vv] = await this.db.select({ v: sql<string>`coalesce(max(${versementsLivreurs.id})::text, '0')` }).from(versementsLivreurs);
+    return { nombre: r?.n ?? 0, derniereId: d?.d ?? 0, version: `${d?.v ?? ''}:${vv?.v ?? ''}` };
   }
 
   private async listerOu(filtre: SQL) {

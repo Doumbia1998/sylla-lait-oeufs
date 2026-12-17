@@ -5,7 +5,19 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { apiGestion, jeton } from '@/lib/api-gestion';
 import styles from './gestion.module.css';
 
-type Compteur = { nombre: number; derniereId: number };
+type Compteur = { nombre: number; derniereId: number; version?: string };
+
+const EVENEMENT = 'sylla:maj';
+/** Recharge les données de la page dès qu'une commande change (nouvelle commande, attribution, livraison, versement). */
+export function useMiseAJourAuto(recharger: () => void) {
+  const ref = useRef(recharger);
+  ref.current = recharger;
+  useEffect(() => {
+    const f = () => ref.current();
+    window.addEventListener(EVENEMENT, f);
+    return () => window.removeEventListener(EVENEMENT, f);
+  }, []);
+}
 const ContexteCompteur = createContext<{ nombre: number; rafraichir: () => void }>({ nombre: 0, rafraichir: () => {} });
 export const useCompteur = () => useContext(ContexteCompteur);
 
@@ -35,13 +47,14 @@ function sonner() {
 }
 
 /**
- * Surveille les commandes toutes les 20 secondes : nombre en rouge sur la cloche,
+ * Surveille les commandes toutes les 8 secondes : nombre en rouge sur la cloche,
  * sur le menu et sur l'icône de l'application, et alerte quand une commande arrive.
  */
 export function FournisseurCompteur({ livreur, children }: { livreur: boolean; children: React.ReactNode }) {
   const [c, setC] = useState<Compteur>({ nombre: 0, derniereId: 0 });
   const [alerte, setAlerte] = useState<string | null>(null);
   const precedent = useRef<number | null>(null);
+  const version = useRef<string | null>(null);
 
   const rafraichir = useCallback(() => {
     if (!jeton()) return;
@@ -53,6 +66,8 @@ export function FournisseurCompteur({ livreur, children }: { livreur: boolean; c
           navigator.vibrate?.([200, 100, 200]);
         }
         precedent.current = n.derniereId;
+        if (version.current !== null && n.version !== undefined && n.version !== version.current) window.dispatchEvent(new Event(EVENEMENT));
+        if (n.version !== undefined) version.current = n.version;
         setC(n);
         const nav = navigator as Navigator & { setAppBadge?: (n: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
         if (n.nombre > 0) nav.setAppBadge?.(n.nombre).catch(() => {});
@@ -63,7 +78,7 @@ export function FournisseurCompteur({ livreur, children }: { livreur: boolean; c
 
   useEffect(() => {
     rafraichir();
-    const t = setInterval(rafraichir, 20_000);
+    const t = setInterval(rafraichir, 8_000);
     const visible = () => document.visibilityState === 'visible' && rafraichir();
     document.addEventListener('visibilitychange', visible);
     return () => {

@@ -14,7 +14,7 @@ import { CONFIG } from './commun/tokens';
 import { DB, Db } from './db/client';
 import { PertesController, PertesService } from './pertes/pertes';
 import { ProduitsController, ProduitsService } from './produits/produits';
-import { RapportsController, RapportsService } from './rapports/rapports';
+import { MonRapportController, RapportsController, RapportsService } from './rapports/rapports';
 import { SanteController } from './sante/sante.controller';
 import { AlertesStockController, StockController, StockService } from './stock/stock';
 import { TableauDeBordController, TableauDeBordService } from './tableau-de-bord/tableau-de-bord';
@@ -48,6 +48,7 @@ export class AppModule implements OnApplicationShutdown {
         TableauDeBordController,
         AssistantController,
         RapportsController,
+        MonRapportController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },

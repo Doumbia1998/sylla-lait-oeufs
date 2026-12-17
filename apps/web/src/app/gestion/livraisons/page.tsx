@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useCompteur } from '../Cloche';
+import { useCompteur, useMiseAJourAuto } from '../Cloche';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
 
@@ -48,6 +48,7 @@ export default function MesLivraisons() {
     const m = setInterval(charger, 30_000);
     return () => clearInterval(m);
   }, [charger]);
+  useMiseAJourAuto(charger);
 
   async function maj(l: Livraison, statut: 'en_route' | 'livree') {
     let encaisseFcfa: number | undefined;

@@ -1,13 +1,14 @@
-import { BadRequestException, Controller, Get, Inject, Injectable, Param, Query, Res, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, ForbiddenException, Get, Inject, Injectable, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { and, asc, eq, gte, lte, ne, sql } from 'drizzle-orm';
-import { ConnecteGuard } from '../auth/auth';
+import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
 import { clients, commandes, lignesCommande, livreurs, lots, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
 import { situationLivreur } from '../livreurs/situation';
-import { dateFr, Rapport, somme, taux } from './document';
+import { jourEffectif, jourEffectifEntre } from '../commandes/jour-effectif';
+import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
 import { rapportEnPdf } from './pdf';
@@ -32,8 +33,20 @@ export class RapportsService {
     @Inject(CONFIG) private readonly config: Config,
   ) {}
 
+  private get tz() {
+    return this.config.TZ_ENTREPRISE;
+  }
+
   private aujourdhui() {
     return jourActuel(this.config.TZ_ENTREPRISE);
+  }
+
+  /** Rapport d'un livreur sur ses propres livraisons (compte livreur). */
+  async monRapport(utilisateurId: number, du?: string, au?: string) {
+    const [l] = await this.db.select({ id: livreurs.id }).from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
+    if (!l) throw new ForbiddenException("Ce compte n'est relié à aucun livreur");
+    const p = this.periode(du, au);
+    return this.livreurs(p.du, p.au, l.id);
   }
 
   periode(du?: string, au?: string) {
@@ -67,10 +80,13 @@ export class RapportsService {
     const liste = await this.db
       .select()
       .from(commandes)
-      .where(and(gte(commandes.dateLivraison, du), lte(commandes.dateLivraison, au), ne(commandes.statut, 'annulee')))
+      .where(and(jourEffectifEntre(this.tz, du, au), ne(commandes.statut, 'annulee')))
       .orderBy(asc(commandes.dateLivraison));
     const parJour = new Map<string, typeof liste>();
-    for (const c of liste) parJour.set(c.dateLivraison, [...(parJour.get(c.dateLivraison) ?? []), c]);
+    for (const c of liste) {
+      const j = jourEffectif(c, this.tz);
+      parJour.set(j, [...(parJour.get(j) ?? []), c]);
+    }
     const payees = (l: typeof liste) => somme(l.filter((c) => c.modePaiement !== 'credit' && c.statutPaiement === 'paye'), (c) => c.totalFcfa);
     const credit = (l: typeof liste) => somme(l.filter((c) => c.modePaiement === 'credit'), (c) => c.totalFcfa);
     const attente = (l: typeof liste) => somme(l.filter((c) => c.modePaiement !== 'credit' && c.statutPaiement !== 'paye'), (c) => c.totalFcfa);
@@ -86,7 +102,7 @@ export class RapportsService {
       .from(lignesCommande)
       .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
       .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
-      .where(and(gte(commandes.dateLivraison, du), lte(commandes.dateLivraison, au), ne(commandes.statut, 'annulee')))
+      .where(and(jourEffectifEntre(this.tz, du, au), ne(commandes.statut, 'annulee')))
       .groupBy(produits.id, produits.nom, produits.format, produits.ordre)
       .orderBy(asc(produits.ordre));
 
@@ -115,7 +131,7 @@ export class RapportsService {
             { titre: 'À crédit', type: 'fcfa' },
             { titre: 'Non payé', type: 'fcfa' },
           ],
-          lignes: [...parJour.entries()].map(([j, l]) => [j, ...ligne(l)]),
+          lignes: [...parJour.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([j, l]) => [j, ...ligne(l)]),
           total: ['Total', ...t],
           vide: 'Aucune vente sur cette période.',
         },
@@ -135,45 +151,73 @@ export class RapportsService {
   }
 
   async reglements(du: string, au: string): Promise<Rapport> {
+    const tz = this.tz;
     const regs = await this.db
       .select({ r: reglements, client: clients.nom })
       .from(reglements)
       .innerJoin(clients, eq(clients.id, reglements.clientId))
       .where(and(gte(reglements.recuLe, du), lte(reglements.recuLe, au)))
       .orderBy(asc(reglements.recuLe), asc(reglements.id));
-    const payees = await this.db
-      .select({ c: commandes, client: clients.nom })
+    const cmd = await this.db
+      .select({ c: commandes, client: clients.nom, livreur: livreurs.nom, typeLivreur: livreurs.type })
       .from(commandes)
       .innerJoin(clients, eq(clients.id, commandes.clientId))
-      .where(
-        and(
-          gte(commandes.dateLivraison, du),
-          lte(commandes.dateLivraison, au),
-          ne(commandes.statut, 'annulee'),
-          ne(commandes.modePaiement, 'credit'),
-          eq(commandes.statutPaiement, 'paye'),
-        ),
-      );
-    const jours = [...new Set([...regs.map((x) => x.r.recuLe), ...payees.map((x) => x.c.dateLivraison)])].sort();
+      .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
+      .where(and(jourEffectifEntre(tz, du, au), ne(commandes.statut, 'annulee')))
+      .orderBy(asc(commandes.livreeLe), asc(commandes.id));
+    // Payées avant la livraison (mobile money…), sans passer par un livreur.
+    const avance = cmd.filter((x) => x.c.modePaiement !== 'credit' && x.c.statutPaiement === 'paye' && !x.c.payeeALaLivraison);
+    // Argent reçu en main par un livreur à la livraison (produits + frais).
+    const parLivreurs = cmd.filter((x) => x.c.statut === 'livree' && (x.c.encaisseFcfa ?? 0) > 0);
+    const vers = await this.db
+      .select({ v: versementsLivreurs, livreur: livreurs.nom })
+      .from(versementsLivreurs)
+      .innerJoin(livreurs, eq(livreurs.id, versementsLivreurs.livreurId))
+      .where(and(gte(versementsLivreurs.jour, du), lte(versementsLivreurs.jour, au)))
+      .orderBy(asc(versementsLivreurs.jour), asc(versementsLivreurs.id));
+    const jourDe = (x: (typeof cmd)[number]) => jourEffectif(x.c, tz);
+
+    const jours = [...new Set([...regs.map((x) => x.r.recuLe), ...avance.map(jourDe), ...parLivreurs.map(jourDe), ...vers.map((x) => x.v.jour)])].sort();
     const parJour = jours.map((j) => {
       const a = somme(regs.filter((x) => x.r.recuLe === j), (x) => x.r.montantFcfa);
-      const b = somme(payees.filter((x) => x.c.dateLivraison === j), (x) => x.c.totalFcfa);
-      return [j, a, b, a + b];
+      const b = somme(avance.filter((x) => jourDe(x) === j), (x) => x.c.totalFcfa);
+      const c = somme(parLivreurs.filter((x) => jourDe(x) === j), (x) => x.c.encaisseFcfa ?? 0);
+      const v = somme(vers.filter((x) => x.v.jour === j), (x) => x.v.montantFcfa);
+      return [j, a, b, c, a + b + c, v];
     });
     const parMode = new Map<string, number>();
-    for (const x of regs) parMode.set(x.r.mode, (parMode.get(x.r.mode) ?? 0) + x.r.montantFcfa);
-    for (const x of payees) parMode.set(x.c.modePaiement, (parMode.get(x.c.modePaiement) ?? 0) + x.c.totalFcfa);
+    const ajouter = (m: string, v: number) => parMode.set(m, (parMode.get(m) ?? 0) + v);
+    for (const x of regs) ajouter(MODES[x.r.mode] ?? x.r.mode, x.r.montantFcfa);
+    for (const x of avance) ajouter(MODES[x.c.modePaiement] ?? x.c.modePaiement, x.c.totalFcfa);
+    for (const x of parLivreurs) ajouter('Espèces reçues par les livreurs', x.c.encaisseFcfa ?? 0);
+
+    const noms = [...new Set([...parLivreurs.map((x) => x.livreur ?? '?'), ...vers.map((x) => x.livreur)])].sort();
+    const resumeLivreurs = noms.map((n) => {
+      const enc = parLivreurs.filter((x) => (x.livreur ?? '?') === n);
+      const e = somme(enc, (x) => x.c.encaisseFcfa ?? 0);
+      const v = somme(vers.filter((x) => x.livreur === n), (x) => x.v.montantFcfa);
+      return [n, enc.length, somme(enc, (x) => x.c.fraisLivraisonFcfa), e, v, e - v];
+    });
+
     const totalRegs = somme(regs, (x) => x.r.montantFcfa);
-    const totalPayees = somme(payees, (x) => x.c.totalFcfa);
+    const totalAvance = somme(avance, (x) => x.c.totalFcfa);
+    const totalLivreurs = somme(parLivreurs, (x) => x.c.encaisseFcfa ?? 0);
+    const totalVerse = somme(vers, (x) => x.v.montantFcfa);
+    const frais = somme(cmd.filter((x) => x.c.statut === 'livree'), (x) => x.c.fraisLivraisonFcfa);
+    const fraisGardes = somme(cmd.filter((x) => x.c.statut === 'livree' && x.typeLivreur === 'externe'), (x) => x.c.fraisLivraisonFcfa);
     return {
       titre: 'Rapport des règlements',
       du,
       au,
       resume: [
-        { libelle: 'Total reçu', valeur: totalRegs + totalPayees, type: 'fcfa', accent: 'vert' },
+        { libelle: 'Total reçu', valeur: totalRegs + totalAvance + totalLivreurs, type: 'fcfa', accent: 'vert' },
+        { libelle: 'Encaissé par les livreurs', valeur: totalLivreurs, type: 'fcfa' },
+        { libelle: 'Entré dans la caisse (versé par les livreurs)', valeur: totalVerse, type: 'fcfa' },
+        { libelle: 'Encore chez les livreurs', valeur: Math.max(0, totalLivreurs - totalVerse), type: 'fcfa', accent: 'rouge' },
         { libelle: 'Règlements des grands clients', valeur: totalRegs, type: 'fcfa' },
-        { libelle: 'Commandes payées', valeur: totalPayees, type: 'fcfa' },
-        { libelle: 'Nombre de règlements', valeur: regs.length, type: 'nombre' },
+        { libelle: "Payé d'avance (mobile money…)", valeur: totalAvance, type: 'fcfa' },
+        { libelle: 'Frais de livraison', valeur: frais, type: 'fcfa' },
+        { libelle: 'Nombre de règlements', valeur: regs.length + avance.length + parLivreurs.length, type: 'nombre' },
       ],
       sections: [
         {
@@ -181,12 +225,55 @@ export class RapportsService {
           colonnes: [
             { titre: 'Date', type: 'date' },
             { titre: 'Grands clients', type: 'fcfa' },
-            { titre: 'Commandes payées', type: 'fcfa' },
-            { titre: 'Total', type: 'fcfa' },
+            { titre: "Payé d'avance", type: 'fcfa' },
+            { titre: 'Encaissé livreurs', type: 'fcfa' },
+            { titre: 'Total reçu', type: 'fcfa' },
+            { titre: 'Versé en caisse', type: 'fcfa' },
           ],
           lignes: parJour,
-          total: ['Total', totalRegs, totalPayees, totalRegs + totalPayees],
+          total: ['Total', totalRegs, totalAvance, totalLivreurs, totalRegs + totalAvance + totalLivreurs, totalVerse],
           vide: 'Aucun règlement sur cette période.',
+        },
+        {
+          titre: 'Argent des livreurs : encaissé et versé à la caisse',
+          colonnes: [
+            { titre: 'Livreur', type: 'texte' },
+            { titre: 'Livraisons', type: 'nombre' },
+            { titre: 'Dont frais', type: 'fcfa' },
+            { titre: 'Encaissé', type: 'fcfa' },
+            { titre: 'Versé en caisse', type: 'fcfa' },
+            { titre: 'Encore chez lui', type: 'fcfa' },
+          ],
+          lignes: resumeLivreurs,
+          total: ['Total', parLivreurs.length, somme(parLivreurs, (x) => x.c.fraisLivraisonFcfa), totalLivreurs, totalVerse, totalLivreurs - totalVerse],
+          vide: "Aucun argent encaissé par un livreur sur cette période.",
+        },
+        {
+          titre: 'Détail de ce que les livreurs ont encaissé',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'N°', type: 'nombre' },
+            { titre: 'Livreur', type: 'texte' },
+            { titre: 'Client', type: 'texte' },
+            { titre: 'Produits', type: 'fcfa' },
+            { titre: 'Frais livraison', type: 'fcfa' },
+            { titre: 'Encaissé', type: 'fcfa' },
+          ],
+          lignes: parLivreurs.map((x) => [jourDe(x), x.c.id, x.livreur ?? '', x.client, x.c.totalFcfa, x.c.fraisLivraisonFcfa, x.c.encaisseFcfa ?? 0]),
+          total: ['Total', '', '', '', somme(parLivreurs, (x) => x.c.totalFcfa), somme(parLivreurs, (x) => x.c.fraisLivraisonFcfa), totalLivreurs],
+          vide: 'Aucun encaissement de livreur.',
+        },
+        {
+          titre: 'Versements des livreurs à la caisse de la ferme',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'Livreur', type: 'texte' },
+            { titre: 'Reçu par', type: 'texte' },
+            { titre: 'Montant', type: 'fcfa' },
+          ],
+          lignes: vers.map((x) => [x.v.jour, x.livreur, x.v.recuPar ?? '', x.v.montantFcfa]),
+          total: ['Total', '', '', totalVerse],
+          vide: "Aucun versement à la caisse. Quand un livreur remet l'argent, touchez « Versement reçu » dans le menu Livreurs.",
         },
         {
           titre: 'Par mode de paiement',
@@ -194,7 +281,7 @@ export class RapportsService {
             { titre: 'Mode', type: 'texte' },
             { titre: 'Montant', type: 'fcfa' },
           ],
-          lignes: [...parMode.entries()].sort((a, b) => b[1] - a[1]).map(([m, v]) => [MODES[m] ?? m, v]),
+          lignes: [...parMode.entries()].sort((a, b) => b[1] - a[1]),
           vide: 'Aucun paiement.',
         },
         {
@@ -211,6 +298,9 @@ export class RapportsService {
           vide: 'Aucun règlement de grand client.',
         },
       ],
+      note:
+        "L'argent encaissé par un livreur compte le jour de la livraison. Il n'entre dans la caisse de la ferme que quand le livreur le remet (« Versement reçu » dans le menu Livreurs)." +
+        (fraisGardes > 0 ? ` Les livreurs externes ont gardé ${fcfaTexte(fraisGardes)} de frais de livraison.` : ''),
     };
   }
 
@@ -297,16 +387,23 @@ export class RapportsService {
     };
   }
 
-  async livreurs(du: string, au: string): Promise<Rapport> {
-    const liste = await this.db.select().from(livreurs).orderBy(asc(livreurs.nom));
-    const courses = await this.db
-      .select()
-      .from(commandes)
-      .where(and(gte(commandes.dateLivraison, du), lte(commandes.dateLivraison, au), sql`${commandes.livreurId} is not null`));
-    const vers = await this.db
-      .select()
-      .from(versementsLivreurs)
-      .where(and(gte(versementsLivreurs.jour, du), lte(versementsLivreurs.jour, au)));
+  /** Rapport des livreurs ; avec `seulement`, celui d'un seul livreur (pour le livreur lui-même). */
+  async livreurs(du: string, au: string, seulement?: number): Promise<Rapport> {
+    const tz = this.tz;
+    const liste = (await this.db.select().from(livreurs).orderBy(asc(livreurs.nom))).filter((l) => seulement === undefined || l.id === seulement);
+    const courses = (
+      await this.db
+        .select()
+        .from(commandes)
+        .where(and(jourEffectifEntre(tz, du, au), sql`${commandes.livreurId} is not null`))
+    ).filter((c) => seulement === undefined || c.livreurId === seulement);
+    const vers = (
+      await this.db
+        .select()
+        .from(versementsLivreurs)
+        .where(and(gte(versementsLivreurs.jour, du), lte(versementsLivreurs.jour, au)))
+    ).filter((v) => seulement === undefined || v.livreurId === seulement);
+    const clientsDe = new Map((await this.db.select({ id: clients.id, nom: clients.nom }).from(clients)).map((c) => [c.id, c.nom]));
     const parLivreur = liste
       .map((l) => {
         const c = courses.filter((x) => x.livreurId === l.id);
@@ -316,27 +413,44 @@ export class RapportsService {
       .filter((x) => x.c.length > 0 || x.v.length > 0);
     const parJour: (string | number)[][] = [];
     for (const { l, c, v } of parLivreur) {
-      const jours = [...new Set([...c.map((x) => x.dateLivraison), ...v.map((x) => x.jour)])].sort();
+      const jours = [...new Set([...c.map((x) => jourEffectif(x, tz)), ...v.map((x) => x.jour)])].sort();
       for (const j of jours) {
         const s = situationLivreur(
-          c.filter((x) => x.dateLivraison === j),
+          c.filter((x) => jourEffectif(x, tz) === j),
           v.filter((x) => x.jour === j).map((x) => x.montantFcfa),
           l.type,
         );
-        parJour.push([j, l.nom, s.livrees, s.encaisseFcfa, s.verseFcfa, s.resteAVerserFcfa]);
+        const frais = somme(c.filter((x) => jourEffectif(x, tz) === j && x.statut === 'livree'), (x) => x.fraisLivraisonFcfa);
+        parJour.push([j, l.nom, s.livrees, frais, s.encaisseFcfa, s.verseFcfa, s.resteAVerserFcfa]);
       }
     }
     parJour.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     const tot = (f: (s: ReturnType<typeof situationLivreur>) => number) => somme(parLivreur, (x) => f(x.s));
+    const fraisDe = (c: typeof courses) => somme(c.filter((x) => x.statut === 'livree'), (x) => x.fraisLivraisonFcfa);
+    const fraisTotal = somme(parLivreur, (x) => fraisDe(x.c));
+    const nomLivreur = new Map(liste.map((l) => [l.id, l.nom]));
+    const detail = courses
+      .filter((c) => c.statut !== 'annulee')
+      .sort((a, b) => jourEffectif(a, tz).localeCompare(jourEffectif(b, tz)) || a.id - b.id)
+      .map((c) => [
+        jourEffectif(c, tz),
+        c.id,
+        ...(seulement === undefined ? [nomLivreur.get(c.livreurId ?? 0) ?? ''] : []),
+        clientsDe.get(c.clientId) ?? '',
+        c.statut === 'livree' ? 'Livrée' : c.statut === 'en_route' ? 'En route' : 'À livrer',
+        c.fraisLivraisonFcfa,
+        c.encaisseFcfa ?? 0,
+      ]);
     return {
-      titre: 'Rapport des livreurs',
+      titre: seulement !== undefined && liste[0] ? `Rapport du livreur ${liste[0].nom}` : 'Rapport des livreurs',
       du,
       au,
       resume: [
-        { libelle: 'Encaissé par les livreurs', valeur: tot((s) => s.encaisseFcfa), type: 'fcfa', accent: 'vert' },
+        { libelle: seulement === undefined ? 'Encaissé par les livreurs' : 'Encaissé', valeur: tot((s) => s.encaisseFcfa), type: 'fcfa', accent: 'vert' },
         { libelle: 'Versé à la ferme', valeur: tot((s) => s.verseFcfa), type: 'fcfa' },
         { libelle: 'Reste à verser', valeur: tot((s) => s.resteAVerserFcfa), type: 'fcfa', accent: 'rouge' },
         { libelle: 'Livraisons faites', valeur: tot((s) => s.livrees), type: 'nombre' },
+        { libelle: 'Frais de livraison', valeur: fraisTotal, type: 'fcfa' },
       ],
       sections: [
         {
@@ -345,15 +459,17 @@ export class RapportsService {
             { titre: 'Livreur', type: 'texte' },
             { titre: 'Courses', type: 'nombre' },
             { titre: 'Livrées', type: 'nombre' },
+            { titre: 'Frais', type: 'fcfa' },
             { titre: 'À encaisser', type: 'fcfa' },
             { titre: 'Encaissé', type: 'fcfa' },
             { titre: 'Versé', type: 'fcfa' },
             { titre: 'Reste à verser', type: 'fcfa' },
           ],
-          lignes: parLivreur.map(({ l, s }) => [
+          lignes: parLivreur.map(({ l, c, s }) => [
             `${l.nom}${l.type === 'externe' ? ' (externe)' : ''}`,
             s.courses,
             s.livrees,
+            fraisDe(c),
             s.aEncaisserFcfa,
             s.encaisseFcfa,
             s.verseFcfa,
@@ -363,6 +479,7 @@ export class RapportsService {
             'Total',
             tot((s) => s.courses),
             tot((s) => s.livrees),
+            fraisTotal,
             tot((s) => s.aEncaisserFcfa),
             tot((s) => s.encaisseFcfa),
             tot((s) => s.verseFcfa),
@@ -376,11 +493,26 @@ export class RapportsService {
             { titre: 'Date', type: 'date' },
             { titre: 'Livreur', type: 'texte' },
             { titre: 'Livrées', type: 'nombre' },
+            { titre: 'Frais', type: 'fcfa' },
             { titre: 'Encaissé', type: 'fcfa' },
             { titre: 'Versé', type: 'fcfa' },
             { titre: 'Reste', type: 'fcfa' },
           ],
           lignes: parJour,
+          vide: 'Aucune livraison sur cette période.',
+        },
+        {
+          titre: 'Détail des livraisons',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'N°', type: 'nombre' },
+            ...(seulement === undefined ? [{ titre: 'Livreur', type: 'texte' as const }] : []),
+            { titre: 'Client', type: 'texte' },
+            { titre: 'État', type: 'texte' },
+            { titre: 'Frais', type: 'fcfa' },
+            { titre: 'Encaissé', type: 'fcfa' },
+          ],
+          lignes: detail,
           vide: 'Aucune livraison sur cette période.',
         },
       ],
@@ -600,6 +732,27 @@ export class RapportsController {
     const nom = `${type}_${r.du}${r.au !== r.du ? `_au_${r.au}` : ''}.pdf`;
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="sylla-ferme_${nom}"`);
+    res.end(pdf);
+  }
+}
+
+/** Le livreur voit et télécharge son propre rapport. */
+@Controller('mon-rapport')
+@UseGuards(EquipeGuard)
+export class MonRapportController {
+  constructor(@Inject(RapportsService) private readonly service: RapportsService) {}
+
+  @Get()
+  voir(@Req() req: unknown, @Query('du') du?: string, @Query('au') au?: string) {
+    return this.service.monRapport(utilisateurDe(req).id, du, au);
+  }
+
+  @Get('pdf')
+  async pdf(@Req() req: unknown, @Res() res: Reponse, @Query('du') du?: string, @Query('au') au?: string) {
+    const r = await this.service.monRapport(utilisateurDe(req).id, du, au);
+    const pdf = await rapportEnPdf(r);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="sylla-ferme_mon-rapport_${r.du}${r.au !== r.du ? `_au_${r.au}` : ''}.pdf"`);
     res.end(pdf);
   }
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
 import { PAIEMENTS } from '@/lib/types';
-import { useCompteur } from '../Cloche';
+import { useCompteur, useMiseAJourAuto } from '../Cloche';
 
 type Statut = 'a_preparer' | 'en_route' | 'livree' | 'annulee';
 type Commande = {
@@ -63,6 +63,7 @@ export default function Commandes() {
     const minuterie = setInterval(charger, 30_000);
     return () => clearInterval(minuterie);
   }, [charger]);
+  useMiseAJourAuto(charger);
 
   async function maj(id: number, d: Partial<Pick<Commande, 'statut' | 'statutPaiement' | 'livreurId'>>) {
     if (d.statut === 'livree' && !confirm('Marquer comme livrée ? Le stock sera mis à jour.')) return;

@@ -1,7 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { apiGestion, jeton } from '@/lib/api-gestion';
+import { apiGestion, jeton, utilisateurConnecte } from '@/lib/api-gestion';
+import { useMiseAJourAuto } from '../Cloche';
 import { ApercuPdf } from '@/components/ApercuPdf';
 import { fcfa } from '@/lib/format';
 import styles from './rapports.module.css';
@@ -65,20 +66,26 @@ function Icone({ type }: { type: 'fcfa' | 'nombre' | 'pourcent' }) {
 
 /** Rapports avec filtre de dates, affichés à l'écran et téléchargeables en PDF. */
 export default function Rapports() {
+  const [livreur, setLivreur] = useState<boolean | null>(null);
+  useEffect(() => setLivreur(utilisateurConnecte()?.role === 'livreur'), []);
   const [type, setType] = useState<(typeof RAPPORTS)[number]['id']>('ventes');
+  // Un livreur ne voit que son propre rapport.
+  const chemin = livreur ? '/mon-rapport' : `/rapports/${type}`;
   const [du, setDu] = useState(aujourdhui);
   const [au, setAu] = useState(aujourdhui);
   const [rapport, setRapport] = useState<Rapport | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [pdfEnCours, setPdfEnCours] = useState<false | 'apercu' | 'telecharger' | 'partager'>(false);
   const [apercu, setApercu] = useState<Blob | null>(null);
-  const nomFichier = `sylla-ferme_${type}_${du}${au !== du ? `_au_${au}` : ''}.pdf`;
+  const nomFichier = `sylla-ferme_${livreur ? 'mon-rapport' : type}_${du}${au !== du ? `_au_${au}` : ''}.pdf`;
 
   const charger = useCallback(() => {
+    if (livreur === null) return;
     setErreur(null);
-    apiGestion<Rapport>(`/rapports/${type}?du=${du}&au=${au}`).then(setRapport).catch((e) => setErreur(e.message));
-  }, [type, du, au]);
+    apiGestion<Rapport>(`${chemin}?du=${du}&au=${au}`).then(setRapport).catch((e) => setErreur(e.message));
+  }, [livreur, chemin, du, au]);
   useEffect(charger, [charger]);
+  useMiseAJourAuto(charger);
 
   function raccourci(p: 'jour' | 'hier' | 'semaine' | 'mois' | 'annee') {
     const j = aujourdhui();
@@ -99,7 +106,7 @@ export default function Rapports() {
   }
 
   async function chargerPdf() {
-    const r = await fetch(`/api/rapports/${type}/pdf?du=${du}&au=${au}`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
+    const r = await fetch(`/api${chemin}/pdf?du=${du}&au=${au}`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
     if (!r.ok) throw new Error('Le PDF n’a pas pu être préparé. Réessayez.');
     return r.blob();
   }
@@ -140,16 +147,16 @@ export default function Rapports() {
 
   return (
     <>
-      <h1>Rapports</h1>
+      <h1>{livreur ? 'Mon rapport' : 'Rapports'}</h1>
 
-      <div className={styles.onglets} role="tablist">
+      {livreur ? <p className="doux">Vos livraisons, l&apos;argent encaissé, les frais de livraison et ce que vous avez remis à la ferme.</p> : <div className={styles.onglets} role="tablist">
         {RAPPORTS.map((r) => (
           <button key={r.id} role="tab" aria-selected={type === r.id} onClick={() => setType(r.id)}>
             <strong>{r.label}</strong>
             <span>{r.aide}</span>
           </button>
         ))}
-      </div>
+      </div>}
 
       <div className={`carte ${styles.filtres}`}>
         <div className={styles.dates}>

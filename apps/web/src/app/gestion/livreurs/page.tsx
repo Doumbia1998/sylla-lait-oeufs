@@ -1,5 +1,6 @@
 'use client';
 
+import { useMiseAJourAuto } from '../Cloche';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
@@ -44,6 +45,7 @@ export default function Livreurs() {
     if (utilisateurConnecte()?.role === 'admin') apiGestion<{ id: number; nom: string; identifiant: string }[]>('/livreurs/comptes-libres').then(setLibres).catch(() => {});
   }, [jour]);
   useEffect(charger, [charger]);
+  useMiseAJourAuto(charger);
 
   async function action(fn: () => Promise<unknown>, ok: string) {
     setErreur(null);
