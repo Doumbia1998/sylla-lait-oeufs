@@ -15,3 +15,13 @@
 @media (max-width: 640px) {
   .nav a:not(:global(.bouton)) { display: none; }
 }
+
+.heroGrille { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; }
+.affiche { width: 100%; height: auto; border-radius: 18px; box-shadow: 0 12px 32px rgba(19, 43, 107, 0.18); display: block; }
+.hero .affiche { max-width: 460px; justify-self: end; }
+.bandeau { display: grid; grid-template-columns: minmax(0, 420px) 1fr; gap: 40px; align-items: center; }
+.bandeau p { font-size: 1.1em; max-width: 50ch; }
+@media (max-width: 820px) {
+  .heroGrille, .bandeau { grid-template-columns: 1fr; }
+  .hero .affiche { justify-self: center; }
+}

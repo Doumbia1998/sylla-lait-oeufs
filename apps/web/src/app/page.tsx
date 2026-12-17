@@ -28,7 +28,8 @@ export default async function Vitrine() {
 
       <main>
         <section className={styles.hero}>
-          <div className="conteneur">
+          <div className={`conteneur ${styles.heroGrille}`}>
+            <div>
             <span className="pastille">{ENTREPRISE.slogan}</span>
             <h1>Le lait de la ferme, livré frais chaque matin</h1>
             <p>
@@ -39,6 +40,15 @@ export default async function Vitrine() {
               <Link className="bouton" href="/commander">Commander en ligne</Link>
               <a className="bouton vert" href={lienWhatsapp(wa1)}>WhatsApp {wa1}</a>
             </div>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              className={styles.affiche}
+              src="/images/affiche-nono-kene.jpg"
+              alt="Affiche Nôno Kené frais : lait frais et lait caillé (fenê) en sachets, livrés depuis la ferme"
+              width={900}
+              height={900}
+            />
           </div>
         </section>
 
@@ -62,6 +72,26 @@ export default async function Vitrine() {
               ))}
             </div>
           )}
+        </section>
+
+        <section className={`conteneur ${styles.bandeau}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className={styles.affiche}
+            src="/images/affiche-produits-laitiers.jpg"
+            alt="Nos produits laitiers frais et naturels : lait frais et fenê, sucré ou non sucré"
+            width={900}
+            height={966}
+            loading="lazy"
+          />
+          <div>
+            <h2>Frais et naturels</h2>
+            <p>
+              Notre lait vient directement de la ferme. Il est collecté le matin, conditionné le jour même et livré au
+              frais. Le fenê (lait caillé) est préparé sucré ou nature, en 500 ml ou en 1 litre.
+            </p>
+            <Link className="bouton" href="/commander">Commander maintenant</Link>
+          </div>
         </section>
 
         <section id="livraison" className="conteneur">
