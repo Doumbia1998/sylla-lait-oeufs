@@ -128,14 +128,25 @@ export class LivreursService {
     if (tel) throw new ConflictException('Un livreur a déjà ce numéro');
     let utilisateurId: number | undefined;
     if (d.identifiant) {
-      if (!d.motDePasse) throw new BadRequestException('Choisissez un mot de passe pour le livreur');
-      const [pris] = await this.db.select({ id: utilisateurs.id }).from(utilisateurs).where(eq(utilisateurs.identifiant, d.identifiant));
-      if (pris) throw new ConflictException(`L'identifiant « ${d.identifiant} » est déjà pris`);
-      const [u] = await this.db
-        .insert(utilisateurs)
-        .values({ nom: d.nom, identifiant: d.identifiant, role: 'livreur', motDePasseHash: await hacherMotDePasse(d.motDePasse) })
-        .returning();
-      utilisateurId = u.id;
+      const [pris] = await this.db.select().from(utilisateurs).where(eq(utilisateurs.identifiant, d.identifiant));
+      if (pris) {
+        // Compte déjà créé (souvent dans « Utilisateurs ») : on le réutilise s'il s'agit d'un compte livreur libre.
+        if (pris.role !== 'livreur') throw new ConflictException(`L'identifiant « ${d.identifiant} » est déjà pris par un compte ${pris.role === 'admin' ? 'administrateur' : 'employé'}`);
+        const [deja] = await this.db.select().from(livreurs).where(eq(livreurs.utilisateurId, pris.id));
+        if (deja) throw new ConflictException(`Le compte « ${d.identifiant} » est déjà relié au livreur ${deja.nom}`);
+        await this.db
+          .update(utilisateurs)
+          .set({ actif: true, ...(d.motDePasse ? { motDePasseHash: await hacherMotDePasse(d.motDePasse) } : {}) })
+          .where(eq(utilisateurs.id, pris.id));
+        utilisateurId = pris.id;
+      } else {
+        if (!d.motDePasse) throw new BadRequestException('Choisissez un mot de passe pour le livreur');
+        const [u] = await this.db
+          .insert(utilisateurs)
+          .values({ nom: d.nom, identifiant: d.identifiant, role: 'livreur', motDePasseHash: await hacherMotDePasse(d.motDePasse) })
+          .returning();
+        utilisateurId = u.id;
+      }
     }
     const [l] = await this.db.insert(livreurs).values({ nom: d.nom, telephone: d.telephone, type: d.type, utilisateurId }).returning();
     return l;

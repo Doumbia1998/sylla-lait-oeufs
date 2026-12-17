@@ -41,6 +41,7 @@ export default function Livreurs() {
     apiGestion<{ livreurs: Ligne[] }>(`/livreurs/situation?jour=${jour}`).then((r) => setSituation(r.livreurs)).catch((e) => setErreur(e.message));
     apiGestion<Livreur[]>('/livreurs').then(setLivreurs).catch(() => {});
     apiGestion<Zone[]>('/zones/toutes').then(setZones).catch(() => {});
+    if (utilisateurConnecte()?.role === 'admin') apiGestion<{ id: number; nom: string; identifiant: string }[]>('/livreurs/comptes-libres').then(setLibres).catch(() => {});
   }, [jour]);
   useEffect(charger, [charger]);
 
@@ -64,6 +65,8 @@ export default function Livreurs() {
       action(() => apiGestion(`/livreurs/${l.id}/versements`, { method: 'POST', body: JSON.stringify({ montantFcfa: Number(entier(v)), jour }) }), `Versement de ${fcfa(Number(entier(v)))} enregistré pour ${l.nom}.`);
     }
   }
+
+  const compteExistant = libres.find((c) => c.identifiant === nouveau.identifiant.trim().toLowerCase());
 
   async function relierCompte(e: React.FormEvent, l: Livreur) {
     e.preventDefault();
@@ -165,6 +168,15 @@ export default function Livreurs() {
 
         <section className="carte" style={{ overflowX: 'auto' }}>
           <h2 style={{ marginTop: 0 }}>Livreurs</h2>
+          {admin && (
+            <ol className="doux" style={{ marginTop: 0, paddingLeft: 20, lineHeight: 1.6 }}>
+              <li>Remplissez le formulaire en bas : nom, téléphone, et un identifiant avec un mot de passe.</li>
+              <li>Si le compte existe déjà dans « Utilisateurs », tapez simplement son identifiant : il sera relié tout seul.</li>
+              <li>Le livreur se connecte avec cet identifiant sur la page Gestion et voit « Mes livraisons ».</li>
+              <li>Dans « Commandes », choisissez ce livreur pour chaque commande.</li>
+            </ol>
+          )}
+          {livreurs.length === 0 && <p className="erreur" style={{ margin: '8px 0' }}>Aucun livreur enregistré pour l&apos;instant : ajoutez-le avec le formulaire ci-dessous.</p>}
           <table>
             <tbody>
               {livreurs.map((l) => (
@@ -218,9 +230,10 @@ export default function Livreurs() {
               </div>
               <p className="doux" style={{ margin: 0 }}>Pour qu&apos;il voie ses livraisons sur son téléphone (facultatif) :</p>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <label style={{ flex: '1 1 140px' }}>Identifiant<input value={nouveau.identifiant} onChange={(e) => setNouveau({ ...nouveau, identifiant: e.target.value })} placeholder="ex. bakary" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
-                <label style={{ flex: '1 1 140px' }}>Mot de passe<input minLength={8} required={!!nouveau.identifiant} value={nouveau.motDePasse} onChange={(e) => setNouveau({ ...nouveau, motDePasse: e.target.value })} placeholder="8 caractères ou plus" autoComplete="new-password" /></label>
+                <label style={{ flex: '1 1 140px' }}>Identifiant<input list="comptes-libres" value={nouveau.identifiant} onChange={(e) => setNouveau({ ...nouveau, identifiant: e.target.value })} placeholder="ex. bakary" autoCapitalize="none" autoCorrect="off" spellCheck={false} /></label>
+                <label style={{ flex: '1 1 140px' }}>Mot de passe<input minLength={8} required={!!nouveau.identifiant && !compteExistant} value={nouveau.motDePasse} onChange={(e) => setNouveau({ ...nouveau, motDePasse: e.target.value })} placeholder={compteExistant ? "vide = garder l'ancien" : '8 caractères ou plus'} autoComplete="new-password" /></label>
               </div>
+              {compteExistant && <p className="pastille vert" style={{ margin: 0, justifySelf: 'start' }}>Compte « {compteExistant.identifiant} » trouvé : il sera relié à ce livreur.</p>}
               <div><button className="bouton">Ajouter le livreur</button></div>
             </form>
           )}
