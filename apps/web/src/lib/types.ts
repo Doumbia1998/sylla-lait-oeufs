@@ -4,6 +4,8 @@ export type Produit = {
   nom: string;
   format: string;
   prixFcfa: number | null;
+  /** Quantité encore disponible. null = stock non suivi. */
+  disponible?: number | null;
 };
 
 export type ModePaiement = 'orange_money' | 'moov_money' | 'wave' | 'especes';

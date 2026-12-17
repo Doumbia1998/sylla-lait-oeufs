@@ -6,6 +6,7 @@ import { apiPortail, jetonPortail, quitterPortail } from '@/lib/api-portail';
 import { dateFr, ECHEANCES, Echeance, LigneReleve, Situation } from '@/lib/compte';
 import { fcfa } from '@/lib/format';
 import type { Produit } from '@/lib/types';
+import { PastilleStock } from '@/components/BoutonAlerte';
 
 type Compte = {
   client: { nom: string; echeance: Echeance | null; plafondFcfa: number | null };
@@ -133,7 +134,7 @@ export default function Portail() {
           <tbody>
             {produits.map((p) => (
               <tr key={p.id}>
-                <td>{p.nom} · {p.format}<br /><span className="doux">{fcfa(p.prixFcfa)}</span></td>
+                <td>{p.nom} · {p.format}<br /><span className="doux">{fcfa(p.prixFcfa)}</span>{p.disponible != null && <> <PastilleStock disponible={p.disponible} /></>}</td>
                 <td style={{ width: 110 }}>
                   <input inputMode="numeric" aria-label={`Quantité ${p.nom} ${p.format}`} placeholder="0" value={qte[p.id] ?? ''}
                     onChange={(e) => setQte({ ...qte, [p.id]: e.target.value.replace(/\D/g, '') })} />

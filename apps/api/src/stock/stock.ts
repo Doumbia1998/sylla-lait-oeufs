@@ -2,6 +2,8 @@ import {
   Body,
   Controller,
   Get,
+  Logger,
+  Put,
   Inject,
   Injectable,
   NotFoundException,
@@ -11,10 +13,12 @@ import {
 } from '@nestjs/common';
 import { and, asc, eq, gt, like, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { ConnecteGuard } from '../auth/auth';
+import { AdminGuard, ConnecteGuard } from '../auth/auth';
+import { NotificationsService } from '../notifications/notifications';
+import { CLE_VERIFIER_STOCK, disponibilites, verificationStockActive } from './disponibilite';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
-import { fournisseurs, lots, produits } from '../db/schema';
+import { alertesStock, fournisseurs, lots, parametres, produits } from '../db/schema';
 
 export const collecteSchema = z.object({
   produitId: z.number().int(),
@@ -28,11 +32,67 @@ export const collecteSchema = z.object({
   collecteLe: z.coerce.date().optional(),
 });
 
+export const alerteSchema = z.object({
+  produitId: z.number().int().positive(),
+  endpoint: z.string().url().max(1000),
+  keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
+});
+
 const PREFIXE: Record<string, string> = { lait: 'L', fene: 'F', oeufs: 'O' };
 
 @Injectable()
 export class StockService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  private readonly log = new Logger('Stock');
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(NotificationsService) private readonly notifications: NotificationsService,
+  ) {}
+
+  /** Prévient les clients qui attendaient ce produit, puis efface leurs demandes. */
+  async prevenirRetour(produitId: number) {
+    try {
+      const dispo = (await disponibilites(this.db, [produitId])).get(produitId) ?? 0;
+      if (dispo <= 0) return 0;
+      const [p] = await this.db.select().from(produits).where(eq(produits.id, produitId));
+      const attente = await this.db.select().from(alertesStock).where(eq(alertesStock.produitId, produitId));
+      if (!p || attente.length === 0) return 0;
+      const envoyees = await this.notifications.envoyerAux(
+        attente,
+        {
+          titre: 'De nouveau disponible chez Sylla Ferme',
+          corps: `${p.nom} ${p.format} est de nouveau en stock. Commandez vite !`,
+          url: `/commander?ajout=${p.id}`,
+          tag: `retour-${p.id}`,
+        },
+        async () => {},
+      );
+      await this.db.delete(alertesStock).where(eq(alertesStock.produitId, produitId));
+      return envoyees;
+    } catch (e) {
+      this.log.error(`Alerte de retour en stock impossible : ${(e as Error).message}`);
+      return 0;
+    }
+  }
+
+  async alerter(d: z.infer<typeof alerteSchema>) {
+    const [p] = await this.db.select({ id: produits.id }).from(produits).where(eq(produits.id, d.produitId));
+    if (!p) throw new NotFoundException('Produit introuvable');
+    const valeurs = { produitId: d.produitId, endpoint: d.endpoint, p256dh: d.keys.p256dh, auth: d.keys.auth };
+    await this.db
+      .insert(alertesStock)
+      .values(valeurs)
+      .onConflictDoUpdate({ target: [alertesStock.produitId, alertesStock.endpoint], set: { p256dh: valeurs.p256dh, auth: valeurs.auth } });
+    return { ok: true };
+  }
+
+  async reglerVerification(actif: boolean) {
+    await this.db
+      .insert(parametres)
+      .values({ cle: CLE_VERIFIER_STOCK, valeur: actif ? 'oui' : 'non' })
+      .onConflictDoUpdate({ target: parametres.cle, set: { valeur: actif ? 'oui' : 'non' } });
+    return { actif };
+  }
 
   /** Saisir une collecte : crée un lot avec sa date d'expiration. */
   async saisirCollecte(d: z.infer<typeof collecteSchema>) {
@@ -70,6 +130,7 @@ export class StockService {
         prixAchatFcfa: d.prixAchatFcfa,
       })
       .returning();
+    void this.prevenirRetour(p.id);
     return lot;
   }
 
@@ -118,7 +179,10 @@ export class StockService {
 @Controller('stock')
 @UseGuards(ConnecteGuard)
 export class StockController {
-  constructor(@Inject(StockService) private readonly service: StockService) {}
+  constructor(
+    @Inject(StockService) private readonly service: StockService,
+    @Inject(DB) private readonly db: Db,
+  ) {}
 
   @Post('collectes')
   saisir(@Body(new ZodPipe(collecteSchema)) d: z.infer<typeof collecteSchema>) {
@@ -139,5 +203,27 @@ export class StockController {
   @Get('produits')
   parProduit() {
     return this.service.parProduit();
+  }
+
+  @Get('verification')
+  async verification() {
+    return { actif: await verificationStockActive(this.db) };
+  }
+
+  @Put('verification')
+  @UseGuards(AdminGuard)
+  regler(@Body(new ZodPipe(z.object({ actif: z.boolean() }))) d: { actif: boolean }) {
+    return this.service.reglerVerification(d.actif);
+  }
+}
+
+/** Public : un client demande à être prévenu quand un produit revient en stock. */
+@Controller('alertes-stock')
+export class AlertesStockController {
+  constructor(@Inject(StockService) private readonly service: StockService) {}
+
+  @Post()
+  alerter(@Body(new ZodPipe(alerteSchema)) d: z.infer<typeof alerteSchema>) {
+    return this.service.alerter(d);
   }
 }

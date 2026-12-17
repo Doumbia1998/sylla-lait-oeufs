@@ -26,6 +26,20 @@ export default function Produits() {
   const [brouillons, setBrouillons] = useState<Record<number, Brouillon>>({});
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [verifStock, setVerifStock] = useState<boolean | null>(null);
+  useEffect(() => {
+    apiGestion<{ actif: boolean }>('/stock/verification').then((r) => setVerifStock(r.actif)).catch(() => {});
+  }, []);
+  async function changerVerif(actif: boolean) {
+    setErreur(null);
+    try {
+      await apiGestion('/stock/verification', { method: 'PUT', body: JSON.stringify({ actif }) });
+      setVerifStock(actif);
+      setMessage(actif ? 'Les commandes plus grandes que le stock sont refusées.' : 'Toutes les commandes sont acceptées, même sans stock.');
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Erreur');
+    }
+  }
 
   const charger = useCallback(() => {
     apiGestion<Produit[]>('/produits/gestion?tous=1')
@@ -70,6 +84,20 @@ export default function Produits() {
         Le prix de vente s&apos;affiche tout de suite sur le site. Laissez-le vide pour afficher « Prix sur demande ».
         Le coût d&apos;achat reste privé : il sert à calculer la marge et la valeur des pertes.
       </p>
+      {verifStock !== null && (
+        <label className="carte" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', fontWeight: 400, margin: '0 0 14px', cursor: 'pointer' }}>
+          <input type="checkbox" checked={verifStock} onChange={(e) => changerVerif(e.target.checked)} style={{ width: 22, minHeight: 22, marginTop: 2, flex: 'none' }} />
+          <span>
+            <strong>Vérifier le stock avant d&apos;accepter une commande</strong>
+            <br />
+            <span className="doux">
+              Le client voit « Disponible », « Plus que 5 » ou « Épuisé ». Si sa commande dépasse le stock, elle est refusée avec un message
+              clair, et il peut demander à être prévenu quand le produit revient. Le stock compte les lots saisis dans « Stock et lots »,
+              moins les commandes pas encore livrées.
+            </span>
+          </span>
+        </label>
+      )}
       {message && <p role="status">{message}</p>}
       {erreur && <p className="erreur" role="alert">{erreur}</p>}
       <div style={{ display: 'grid', gap: 12 }}>

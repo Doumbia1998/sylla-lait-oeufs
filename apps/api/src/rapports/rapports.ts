@@ -5,9 +5,10 @@ import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, livreurs, produits, reglements, versementsLivreurs } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, lots, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
 import { situationLivreur } from '../livreurs/situation';
-import { dateFr, Rapport, somme } from './document';
+import { dateFr, Rapport, somme, taux } from './document';
+import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
 import { rapportEnPdf } from './pdf';
 
@@ -20,7 +21,7 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs'] as const;
+const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients'] as const;
 type TypeRapport = (typeof TYPES)[number];
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -55,6 +56,10 @@ export class RapportsService {
         return this.impayes(p.du, p.au);
       case 'livreurs':
         return this.livreurs(p.du, p.au);
+      case 'marges':
+        return this.marges(p.du, p.au);
+      case 'clients':
+        return this.clientsPotentiels(p.du, p.au);
     }
   }
 
@@ -382,7 +387,199 @@ export class RapportsService {
       note: 'Un livreur externe garde ses frais de livraison : ils ne sont pas comptés dans « À encaisser ».',
     };
   }
+  async marges(du: string, au: string): Promise<Rapport> {
+    const lues = await this.db
+      .select({
+        produitId: lignesCommande.produitId,
+        jour: commandes.dateLivraison,
+        quantite: lignesCommande.quantite,
+        prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa,
+        coutUnitaireFcfa: lignesCommande.coutUnitaireFcfa,
+      })
+      .from(lignesCommande)
+      .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
+      .where(and(gte(commandes.dateLivraison, du), lte(commandes.dateLivraison, au), ne(commandes.statut, 'annulee')));
+    const lignes: LigneVendue[] = lues;
+    // Prix d'achat des lots : ceux de la période (et du mois d'avant), sinon tous.
+    const lotsPeriode = await this.db
+      .select({ produitId: lots.produitId, quantite: lots.quantiteInitiale, prixAchatFcfa: lots.prixAchatFcfa })
+      .from(lots)
+      .where(and(gte(lots.collecteLe, new Date(`${ajouterJours(du, -30)}T00:00:00Z`)), lte(lots.collecteLe, new Date(`${ajouterJours(au, 1)}T00:00:00Z`))));
+    const tousLots = await this.db.select({ produitId: lots.produitId, quantite: lots.quantiteInitiale, prixAchatFcfa: lots.prixAchatFcfa }).from(lots);
+    const moy = new Map([...moyennesAchat(tousLots), ...moyennesAchat(lotsPeriode)]);
+    const liste = await this.db.select().from(produits).orderBy(asc(produits.ordre));
+
+    const parProduit = liste
+      .map((p) => {
+        const l = lignes.filter((x) => x.produitId === p.id);
+        const m = margeDesLignes(l, moy);
+        return { p, q: somme(l, (x) => x.quantite), m };
+      })
+      .filter((x) => x.q > 0);
+    const total = margeDesLignes(lignes, moy);
+    const jours = [...new Set(lignes.map((l) => l.jour))].sort();
+
+    const pertesPeriode = await this.db
+      .select({ produitId: pertes.produitId, quantite: pertes.quantite })
+      .from(pertes)
+      .where(and(gte(pertes.creeLe, new Date(`${du}T00:00:00Z`)), lte(pertes.creeLe, new Date(`${ajouterJours(au, 1)}T00:00:00Z`))));
+    const manque = somme(pertesPeriode, (x) => {
+      const p = liste.find((y) => y.id === x.produitId);
+      return p?.prixFcfa ? Math.round((x.quantite / (p.piecesParUnite || 1)) * p.prixFcfa) : 0;
+    });
+    const avecCout = total.ventes - total.sansCout;
+
+    return {
+      titre: 'Rapport des marges',
+      du,
+      au,
+      resume: [
+        { libelle: "Chiffre d'affaires", valeur: total.ventes, type: 'fcfa' },
+        { libelle: "Coût d'achat", valeur: total.cout, type: 'fcfa' },
+        { libelle: 'Marge bénéficiaire', valeur: total.marge, type: 'fcfa', accent: total.marge >= 0 ? 'vert' : 'rouge' },
+        { libelle: 'Taux de marge', valeur: taux(total.marge, avecCout), type: 'pourcent', accent: 'vert' },
+        { libelle: 'Ventes sans coût connu', valeur: total.sansCout, type: 'fcfa', accent: total.sansCout ? 'rouge' : undefined },
+        { libelle: 'Pertes (ventes manquées)', valeur: manque, type: 'fcfa' },
+      ],
+      sections: [
+        {
+          titre: 'Marge par produit',
+          colonnes: [
+            { titre: 'Produit', type: 'texte' },
+            { titre: 'Quantité', type: 'nombre' },
+            { titre: 'Ventes', type: 'fcfa' },
+            { titre: "Coût d'achat", type: 'fcfa' },
+            { titre: 'Marge', type: 'fcfa' },
+            { titre: 'Taux', type: 'pourcent' },
+          ],
+          lignes: parProduit.map(({ p, q, m }) => [
+            `${p.nom} · ${p.format}${m.sansCout ? ' (coût inconnu)' : ''}`,
+            q,
+            m.ventes,
+            m.cout,
+            m.marge,
+            taux(m.marge, m.ventes - m.sansCout),
+          ]),
+          total: ['Total', somme(parProduit, (x) => x.q), total.ventes, total.cout, total.marge, taux(total.marge, avecCout)],
+          vide: 'Aucune vente sur cette période.',
+        },
+        {
+          titre: 'Marge par jour',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'Ventes', type: 'fcfa' },
+            { titre: "Coût d'achat", type: 'fcfa' },
+            { titre: 'Marge', type: 'fcfa' },
+            { titre: 'Taux', type: 'pourcent' },
+          ],
+          lignes: jours.map((j) => {
+            const m = margeDesLignes(lignes.filter((l) => l.jour === j), moy);
+            return [j, m.ventes, m.cout, m.marge, taux(m.marge, m.ventes - m.sansCout)];
+          }),
+          vide: 'Aucune vente sur cette période.',
+        },
+      ],
+      note:
+        "Coût d'achat : le coût de revient du produit (menu « Produits et prix ») ou, s'il n'est pas rempli, le prix d'achat moyen des lots des fournisseurs. " +
+        "Les ventes sans coût connu ne comptent pas dans la marge. Les pertes ne sont pas payées aux fournisseurs : elles sont montrées à part, en ventes manquées.",
+    };
+  }
+
+  async clientsPotentiels(du: string, au: string): Promise<Rapport> {
+    const toutes = await this.db
+      .select({ clientId: commandes.clientId, jour: commandes.dateLivraison, totalFcfa: commandes.totalFcfa })
+      .from(commandes)
+      .where(and(ne(commandes.statut, 'annulee'), lte(commandes.dateLivraison, au)));
+    const infos = await this.db.select().from(clients);
+    type Stat = { n: number; montant: number; premier: string; dernier: string };
+    const stat = (l: typeof toutes) => {
+      const m = new Map<number, Stat>();
+      for (const c of l) {
+        const s = m.get(c.clientId) ?? { n: 0, montant: 0, premier: c.jour, dernier: c.jour };
+        s.n += 1;
+        s.montant += c.totalFcfa;
+        if (c.jour < s.premier) s.premier = c.jour;
+        if (c.jour > s.dernier) s.dernier = c.jour;
+        m.set(c.clientId, s);
+      }
+      return m;
+    };
+    const historique = stat(toutes);
+    const periode = stat(toutes.filter((c) => c.jour >= du));
+    const client = (id: number) => infos.find((c) => c.id === id)!;
+    const nbJours = ecartJours(du, au) + 1;
+
+    const meilleurs = [...periode].sort((a, b) => b[1].montant - a[1].montant).slice(0, 50);
+    const nouveaux = [...periode].filter(([id]) => (historique.get(id)?.premier ?? '') >= du);
+    // Candidats grands clients : pas encore grand client, commandent souvent ou beaucoup.
+    const seuilFrequence = Math.max(3, Math.ceil(nbJours / 7));
+    const montants = [...periode.values()].map((s) => s.montant).sort((a, b) => b - a);
+    const seuilMontant = montants[Math.min(montants.length - 1, 4)] ?? Infinity;
+    const candidats = [...periode]
+      .filter(([id, s]) => !client(id).grandClient && (s.n >= seuilFrequence || (s.montant >= seuilMontant && s.n >= 2)))
+      .sort((a, b) => b[1].montant - a[1].montant);
+    const limite = ajouterJours(au, -JOURS_RELANCE);
+    const aRelancer = [...historique].filter(([, s]) => s.dernier < limite).sort((a, b) => b[1].montant - a[1].montant);
+
+    const ident = (id: number) => {
+      const c = client(id);
+      return [c.nom + (c.grandClient ? ' (grand client)' : ''), c.telephone, c.quartier ?? ''];
+    };
+    const colsClient = [
+      { titre: 'Client', type: 'texte' as const },
+      { titre: 'Téléphone', type: 'texte' as const },
+      { titre: 'Quartier', type: 'texte' as const },
+    ];
+    return {
+      titre: 'Rapport des clients potentiels',
+      du,
+      au,
+      resume: [
+        { libelle: 'Clients qui ont commandé', valeur: periode.size, type: 'nombre' },
+        { libelle: 'Nouveaux clients', valeur: nouveaux.length, type: 'nombre', accent: 'vert' },
+        { libelle: 'Candidats grands clients', valeur: candidats.length, type: 'nombre', accent: 'vert' },
+        { libelle: `À relancer (plus de ${JOURS_RELANCE} jours)`, valeur: aRelancer.length, type: 'nombre', accent: 'rouge' },
+        { libelle: 'Panier moyen', valeur: periode.size ? Math.round(somme([...periode.values()], (s) => s.montant) / somme([...periode.values()], (s) => s.n)) : 0, type: 'fcfa' },
+        { libelle: 'Total des ventes', valeur: somme([...periode.values()], (s) => s.montant), type: 'fcfa' },
+      ],
+      sections: [
+        {
+          titre: 'Candidats pour devenir grands clients',
+          colonnes: [...colsClient, { titre: 'Commandes', type: 'nombre' }, { titre: 'Montant', type: 'fcfa' }],
+          lignes: candidats.map(([id, s]) => [...ident(id), s.n, s.montant]),
+          vide: 'Aucun candidat sur cette période.',
+        },
+        {
+          titre: 'Meilleurs clients de la période',
+          colonnes: [...colsClient, { titre: 'Commandes', type: 'nombre' }, { titre: 'Montant', type: 'fcfa' }, { titre: 'Dernière', type: 'date' }],
+          lignes: meilleurs.map(([id, s]) => [...ident(id), s.n, s.montant, s.dernier]),
+          vide: 'Aucune commande sur cette période.',
+        },
+        {
+          titre: 'Nouveaux clients',
+          colonnes: [...colsClient, { titre: 'Première commande', type: 'date' }, { titre: 'Montant', type: 'fcfa' }],
+          lignes: nouveaux.map(([id, s]) => [...ident(id), historique.get(id)!.premier, s.montant]),
+          vide: 'Aucun nouveau client sur cette période.',
+        },
+        {
+          titre: 'Clients à relancer',
+          colonnes: [...colsClient, { titre: 'Dernière commande', type: 'date' }, { titre: 'Sans commande', type: 'texte' }, { titre: 'Déjà acheté', type: 'fcfa' }],
+          lignes: aRelancer.map(([id, s]) => [...ident(id), s.dernier, `${ecartJours(s.dernier, au)} jours`, s.montant]),
+          vide: 'Aucun client à relancer.',
+        },
+      ],
+      note: `Candidats : clients qui ne sont pas encore grands clients et qui ont commandé au moins ${seuilFrequence} fois, ou parmi les 5 plus gros montants avec au moins 2 commandes. À relancer : aucune commande depuis plus de ${JOURS_RELANCE} jours avant la fin de la période.`,
+    };
+  }
 }
+
+const JOURS_RELANCE = 30;
+const ajouterJours = (j: string, n: number) => {
+  const d = new Date(`${j}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+const ecartJours = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400_000);
 
 type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };
 

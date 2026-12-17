@@ -5,13 +5,13 @@ import { apiGestion, jeton } from '@/lib/api-gestion';
 import { fcfa } from '@/lib/format';
 import styles from './rapports.module.css';
 
-type TypeColonne = 'texte' | 'fcfa' | 'nombre' | 'date';
+type TypeColonne = 'texte' | 'fcfa' | 'nombre' | 'date' | 'pourcent';
 type Cellule = string | number | null;
 type Rapport = {
   titre: string;
   du: string;
   au: string;
-  resume: { libelle: string; valeur: number; type: 'fcfa' | 'nombre'; accent?: 'rouge' | 'vert' }[];
+  resume: { libelle: string; valeur: number; type: 'fcfa' | 'nombre' | 'pourcent'; accent?: 'rouge' | 'vert' }[];
   sections: { titre: string; colonnes: { titre: string; type: TypeColonne }[]; lignes: Cellule[][]; total?: Cellule[]; vide?: string }[];
   note?: string;
 };
@@ -21,14 +21,18 @@ const RAPPORTS = [
   { id: 'reglements', label: 'Règlements', aide: 'Argent reçu par jour et par mode' },
   { id: 'impayes', label: 'Impayés', aide: 'Global, du jour, du mois, de l’année, par client' },
   { id: 'livreurs', label: 'Livreurs', aide: 'Encaissé, versé et reste à verser' },
+  { id: 'marges', label: 'Marges', aide: 'Bénéfice par produit et par jour' },
+  { id: 'clients', label: 'Clients potentiels', aide: 'Meilleurs, nouveaux, à relancer' },
 ] as const;
 
 const dateFr = (j: string) => j.split('-').reverse().join('/');
+const pourcent = (n: number) => `${n.toLocaleString('fr-FR')}\u00a0%`;
+const estNombre = (t: TypeColonne) => t === 'fcfa' || t === 'nombre' || t === 'pourcent';
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
 
 function cellule(v: Cellule, t: TypeColonne) {
   if (v == null || v === '') return '';
-  if (typeof v === 'number') return t === 'fcfa' ? fcfa(v) : v.toLocaleString('fr-FR');
+  if (typeof v === 'number') return t === 'fcfa' ? fcfa(v) : t === 'pourcent' ? pourcent(v) : v.toLocaleString('fr-FR');
   if (t === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return dateFr(v);
   return v;
 }
@@ -148,7 +152,7 @@ export default function Rapports() {
             {rapport.resume.map((k) => (
               <div key={k.libelle} className={`${styles.chiffre} ${k.accent ? styles[k.accent] : ''}`}>
                 <span>{k.libelle}</span>
-                <strong>{k.type === 'fcfa' ? fcfa(k.valeur) : k.valeur.toLocaleString('fr-FR')}</strong>
+                <strong>{k.type === 'fcfa' ? fcfa(k.valeur) : k.type === 'pourcent' ? pourcent(k.valeur) : k.valeur.toLocaleString('fr-FR')}</strong>
               </div>
             ))}
           </div>
@@ -162,13 +166,13 @@ export default function Rapports() {
                 <div className={`carte ${styles.tableau}`}>
                   <table>
                     <thead>
-                      <tr>{s.colonnes.map((c) => <th key={c.titre} className={c.type === 'fcfa' || c.type === 'nombre' ? styles.nombre : ''}>{c.titre}</th>)}</tr>
+                      <tr>{s.colonnes.map((c) => <th key={c.titre} className={estNombre(c.type) ? styles.nombre : ''}>{c.titre}</th>)}</tr>
                     </thead>
                     <tbody>
                       {s.lignes.map((l, i) => (
                         <tr key={i}>
                           {l.map((v, j) => (
-                            <td key={j} className={s.colonnes[j].type === 'fcfa' || s.colonnes[j].type === 'nombre' ? styles.nombre : ''}>
+                            <td key={j} className={estNombre(s.colonnes[j].type) ? styles.nombre : ''}>
                               {cellule(v, s.colonnes[j].type)}
                             </td>
                           ))}
@@ -177,7 +181,7 @@ export default function Rapports() {
                       {s.total && (
                         <tr className={styles.total}>
                           {s.total.map((v, j) => (
-                            <td key={j} className={j > 0 && (s.colonnes[j].type === 'fcfa' || s.colonnes[j].type === 'nombre') ? styles.nombre : ''}>
+                            <td key={j} className={j > 0 && (estNombre(s.colonnes[j].type)) ? styles.nombre : ''}>
                               {j === 0 ? v : cellule(v, s.colonnes[j].type)}
                             </td>
                           ))}

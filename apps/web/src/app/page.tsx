@@ -1,4 +1,7 @@
 import Link from 'next/link';
+import { Apparition } from '@/components/Apparition';
+import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
+import { Diaporama } from '@/components/Diaporama';
 import { chargerCatalogue } from '@/lib/catalogue';
 import { ENTREPRISE, lienWhatsapp } from '@/lib/entreprise';
 import { fcfa } from '@/lib/format';
@@ -31,30 +34,7 @@ export default async function Vitrine() {
       </header>
 
       <main>
-        <section className={styles.hero}>
-          <div className={`conteneur ${styles.heroGrille}`}>
-            <div>
-            <span className="pastille">{ENTREPRISE.slogan}</span>
-            <h1>Le lait de la ferme, livré frais chaque matin</h1>
-            <p>
-              Lait frais, fenê sucré ou nature et œufs frais. Commandez en ligne ou sur WhatsApp, payez par mobile
-              money ou à la livraison.
-            </p>
-            <div className={styles.actions}>
-              <Link className="bouton" href="/commander">Commander en ligne</Link>
-              <a className="bouton vert" href={lienWhatsapp(wa1)}>WhatsApp {wa1}</a>
-            </div>
-            </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              className={styles.affiche}
-              src="/images/affiche-nono-kene.jpg"
-              alt="Affiche du lait Nôno Kené frais : lait frais et lait caillé (fenê) en sachets, livrés depuis la ferme"
-              width={900}
-              height={900}
-            />
-          </div>
-        </section>
+        <Diaporama whatsapp={wa1} lienWhatsapp={lienWhatsapp(wa1)} />
 
         <section id="produits" className="conteneur">
           <h2>Nos produits et prix</h2>
@@ -65,13 +45,19 @@ export default async function Vitrine() {
             <div className="grille">
               {produits.map((p) => (
                 <article key={p.id} className="carte">
-                  <span className="pastille">{CATEGORIES[p.categorie]}</span>
+                  <div className={styles.pastilles}>
+                    <span className="pastille">{CATEGORIES[p.categorie]}</span>
+                    {p.prixFcfa != null && <PastilleStock disponible={p.disponible} />}
+                  </div>
                   <h3 className={styles.nomProduit}>{p.nom}</h3>
                   <p className="doux">{p.format}</p>
                   <p className={styles.prix}>{fcfa(p.prixFcfa)}</p>
-                  {p.prixFcfa != null && (
-                    <Link className="bouton clair" href={`/commander?ajout=${p.id}`}>Ajouter</Link>
-                  )}
+                  {p.prixFcfa != null &&
+                    (p.disponible === 0 ? (
+                      <BoutonAlerte produitId={p.id} nom={`${p.nom} ${p.format}`} />
+                    ) : (
+                      <Link className="bouton clair" href={`/commander?ajout=${p.id}`}>Ajouter</Link>
+                    ))}
                 </article>
               ))}
             </div>
@@ -134,6 +120,7 @@ export default async function Vitrine() {
           </p>
         </div>
       </footer>
+      <Apparition />
     </>
   );
 }

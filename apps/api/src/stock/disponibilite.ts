@@ -1,0 +1,51 @@
+import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { Db } from '../db/client';
+import { commandes, lignesCommande, lots, parametres } from '../db/schema';
+
+/** Réglage « refuser une commande quand le stock ne suffit pas » (activé par défaut). */
+export const CLE_VERIFIER_STOCK = 'verifier_stock';
+export async function verificationStockActive(db: Pick<Db, 'select'>) {
+  const [p] = await db.select().from(parametres).where(eq(parametres.cle, CLE_VERIFIER_STOCK));
+  return p?.valeur !== 'non';
+}
+
+/**
+ * Quantité encore disponible par produit : stock des lots non expirés,
+ * moins ce qui est déjà commandé mais pas encore livré.
+ */
+export async function disponibilites(db: Pick<Db, 'select'>, produitIds?: number[]) {
+  const filtreLots = and(gt(lots.quantiteRestante, 0), gt(lots.expireLe, new Date()), produitIds ? inArray(lots.produitId, produitIds) : undefined);
+  const enStock = await db
+    .select({ produitId: lots.produitId, q: sql<number>`sum(${lots.quantiteRestante})::int` })
+    .from(lots)
+    .where(filtreLots)
+    .groupBy(lots.produitId);
+  const reserve = await db
+    .select({ produitId: lignesCommande.produitId, q: sql<number>`sum(${lignesCommande.quantite})::int` })
+    .from(lignesCommande)
+    .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
+    .where(and(inArray(commandes.statut, ['a_preparer', 'en_route']), produitIds ? inArray(lignesCommande.produitId, produitIds) : undefined))
+    .groupBy(lignesCommande.produitId);
+  return calculerDisponible(enStock, reserve);
+}
+
+export function calculerDisponible(enStock: { produitId: number; q: number }[], reserve: { produitId: number; q: number }[]) {
+  const dispo = new Map<number, number>();
+  for (const s of enStock) dispo.set(s.produitId, s.q);
+  for (const r of reserve) dispo.set(r.produitId, (dispo.get(r.produitId) ?? 0) - r.q);
+  for (const [id, q] of dispo) dispo.set(id, Math.max(0, q));
+  return dispo;
+}
+
+/** Message pour le client quand sa commande dépasse le stock. null si tout est disponible. */
+export function messageStockInsuffisant(
+  demandes: { produitId: number; quantite: number; nom: string }[],
+  dispo: Map<number, number>,
+): string | null {
+  const manques = demandes
+    .map((d) => ({ ...d, reste: dispo.get(d.produitId) ?? 0 }))
+    .filter((d) => d.quantite > d.reste)
+    .map((d) => (d.reste === 0 ? `« ${d.nom} » est épuisé` : `il ne reste que ${d.reste} « ${d.nom} » (vous en demandez ${d.quantite})`));
+  if (manques.length === 0) return null;
+  return `Stock insuffisant : ${manques.join(' ; ')}. Réduisez la quantité ou touchez « Me prévenir » pour être averti quand le produit revient.`;
+}

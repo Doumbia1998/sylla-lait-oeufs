@@ -8,6 +8,7 @@ import {
   text,
   timestamp,
   date,
+  unique,
 } from 'drizzle-orm/pg-core';
 
 // Tous les montants sont en FCFA, en nombres entiers.
@@ -281,3 +282,19 @@ export const pertes = pgTable('pertes', {
   note: text('note'),
   creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
 });
+
+/** Clients du site qui veulent être prévenus quand un produit épuisé revient en stock. */
+export const alertesStock = pgTable(
+  'alertes_stock',
+  {
+    id: serial('id').primaryKey(),
+    produitId: integer('produit_id')
+      .notNull()
+      .references(() => produits.id, { onDelete: 'cascade' }),
+    endpoint: text('endpoint').notNull(),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique('alertes_stock_produit_endpoint').on(t.produitId, t.endpoint)],
+);

@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { Cellule, dateFr, fcfaTexte, Rapport, Section, TypeColonne } from './document';
+import { Cellule, dateFr, fcfaTexte, pourcentTexte, Rapport, Section, TypeColonne } from './document';
 
 const BLEU = '#132b6b';
 const BLEU_CLAIR = '#e6ecfa';
@@ -14,7 +14,7 @@ const propre = (t: string) => t.replace(/[\u202f\u00a0]/g, ' ').replace(/[’]/g
 
 function texteCellule(v: Cellule, type: TypeColonne): string {
   if (v == null || v === '') return '';
-  if (typeof v === 'number') return type === 'fcfa' ? fcfaTexte(v) : v.toLocaleString('fr-FR');
+  if (typeof v === 'number') return type === 'fcfa' ? fcfaTexte(v) : type === 'pourcent' ? pourcentTexte(v) : v.toLocaleString('fr-FR');
   if (type === 'date' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return dateFr(v);
   return v;
 }
@@ -55,7 +55,7 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
         .fillColor(k.accent === 'rouge' ? ROUGE : k.accent === 'vert' ? VERT : BLEU)
         .font('Helvetica-Bold')
         .fontSize(14)
-        .text(k.type === 'fcfa' ? fcfaTexte(k.valeur) : k.valeur.toLocaleString('fr-FR').replace(/\u202f/g, ' '), x + 10, y + 25, { width: lc - 20, lineBreak: false });
+          .text(k.type === 'fcfa' ? fcfaTexte(k.valeur) : k.type === 'pourcent' ? propre(pourcentTexte(k.valeur)) : k.valeur.toLocaleString('fr-FR').replace(/\u202f/g, ' '), x + 10, y + 25, { width: lc - 20, lineBreak: false });
       doc.y = y;
     });
     doc.y += 70;
@@ -82,11 +82,11 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
 }
 
 function tableau(doc: PDFKit.PDFDocument, s: Section, largeur: number, bas: () => number) {
-  const poids = s.colonnes.map((c) => (c.type === 'texte' ? 2.2 : c.type === 'fcfa' ? 1.45 : c.type === 'date' ? 1.15 : 1.1));
+  const poids = s.colonnes.map((c) => (c.type === 'texte' ? 2.2 : c.type === 'fcfa' ? 1.45 : c.type === 'date' ? 1.15 : c.type === 'pourcent' ? 0.95 : 1.1));
   const totalPoids = poids.reduce((a, b) => a + b, 0);
   const larg = poids.map((p) => (p / totalPoids) * largeur);
   const pad = 5;
-  const aligne = (t: TypeColonne) => (t === 'fcfa' || t === 'nombre' ? 'right' : 'left');
+  const aligne = (t: TypeColonne) => (t === 'fcfa' || t === 'nombre' || t === 'pourcent' ? 'right' : 'left');
 
   const hauteurLigne = (cells: string[], gras: boolean) => {
     doc.font(gras ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5);

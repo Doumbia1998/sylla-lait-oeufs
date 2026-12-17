@@ -17,6 +17,7 @@ import { z } from 'zod';
 import { AdminGuard, ConnecteGuard } from '../auth/auth';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
+import { disponibilites, verificationStockActive } from '../stock/disponibilite';
 import { produits } from '../db/schema';
 
 const champsProduit = z.object({
@@ -66,13 +67,19 @@ export class ProduitsService {
 
 @Controller('produits')
 export class ProduitsController {
-  constructor(@Inject(ProduitsService) private readonly service: ProduitsService) {}
+  constructor(
+    @Inject(ProduitsService) private readonly service: ProduitsService,
+    @Inject(DB) private readonly db: Db,
+  ) {}
 
   /** Public : catalogue affiché sur le site. Les coûts restent cachés. */
   @Get()
   async catalogue() {
     const liste = await this.service.lister();
-    return liste.map(({ coutFcfa: _c, seuilAlerte: _s, ...p }) => p);
+    const suivi = await verificationStockActive(this.db);
+    const dispo = suivi ? await disponibilites(this.db) : new Map<number, number>();
+    // disponible : null = stock non suivi (toutes les commandes sont acceptées).
+    return liste.map(({ coutFcfa: _c, seuilAlerte: _s, ...p }) => ({ ...p, disponible: suivi ? (dispo.get(p.id) ?? 0) : null }));
   }
 
   @Get('gestion')

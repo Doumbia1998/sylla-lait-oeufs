@@ -24,6 +24,7 @@ import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { clients, commandes, lignesCommande, livreurs, lots, produits, zones } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications';
+import { disponibilites, messageStockInsuffisant, verificationStockActive } from '../stock/disponibilite';
 
 const telephone = z
   .string()
@@ -115,6 +116,19 @@ export class CommandesService {
       if (p.prixFcfa == null) throw new BadRequestException(`Le prix de « ${p.nom} » n'est pas encore fixé`);
       return { ...l, prixUnitaireFcfa: p.prixFcfa, coutUnitaireFcfa: p.coutFcfa };
     });
+    if (await verificationStockActive(this.db)) {
+      const demandes = new Map<number, number>();
+      for (const l of d.lignes) demandes.set(l.produitId, (demandes.get(l.produitId) ?? 0) + l.quantite);
+      const dispo = await disponibilites(this.db, ids);
+      const message = messageStockInsuffisant(
+        [...demandes].map(([produitId, quantite]) => {
+          const p = parId.get(produitId)!;
+          return { produitId, quantite, nom: `${p.nom} ${p.format}` };
+        }),
+        dispo,
+      );
+      if (message) throw new BadRequestException(message);
+    }
     const total = lignes.reduce((s, l) => s + l.prixUnitaireFcfa * l.quantite, 0);
     if (d.creditDisponibleFcfa !== undefined && total > d.creditDisponibleFcfa) {
       const dispo = Math.max(0, d.creditDisponibleFcfa).toLocaleString('fr-FR').replace(/\u202f|\u00a0/g, ' ');

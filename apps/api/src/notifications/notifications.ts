@@ -79,10 +79,37 @@ export class NotificationsService {
     await this.db.delete(abonnementsPush).where(eq(abonnementsPush.endpoint, endpoint));
   }
 
+  /**
+   * Envoie une notification à une liste d'appareils. Renvoie le nombre d'envois réussis.
+   * `perdu` est appelé pour un appareil qui n'existe plus (désinstallé, permission retirée).
+   */
+  async envoyerAux(cibles: { endpoint: string; p256dh: string; auth: string }[], n: Notification, perdu: (endpoint: string) => Promise<unknown>) {
+    const { publique, privee } = await this.clesVapid();
+    const charge = JSON.stringify(n);
+    const options = {
+      vapidDetails: { subject: this.config.SITE_URL, publicKey: publique, privateKey: privee },
+      TTL: 60 * 60 * 12,
+      urgency: 'high' as const,
+    };
+    const resultats = await Promise.allSettled(
+      cibles.map((a) => webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, charge, options)),
+    );
+    let envoyees = 0;
+    for (const [i, r] of resultats.entries()) {
+      if (r.status === 'fulfilled') {
+        envoyees++;
+        continue;
+      }
+      const code = (r.reason as { statusCode?: number }).statusCode;
+      if (code === 404 || code === 410) await perdu(cibles[i].endpoint);
+      else this.log.warn(`Échec d'envoi (${code ?? 'réseau'}) : ${(r.reason as Error).message}`);
+    }
+    return envoyees;
+  }
+
   /** Envoie à tous les appareils de l'équipe encore actifs. Ne lève jamais d'erreur. */
   async envoyerATous(n: Notification, seulementUtilisateur?: number) {
     try {
-      const { publique, privee } = await this.clesVapid();
       // Les livreurs ne reçoivent que les livraisons qui leur sont attribuées.
       const actifs = or(isNull(abonnementsPush.utilisateurId), and(eq(utilisateurs.actif, true), ne(utilisateurs.role, 'livreur')));
       const filtre =
@@ -96,30 +123,11 @@ export class NotificationsService {
         .from(abonnementsPush)
         .leftJoin(utilisateurs, eq(utilisateurs.id, abonnementsPush.utilisateurId))
         .where(and(filtre));
-      const charge = JSON.stringify(n);
-      const options = {
-        vapidDetails: { subject: this.config.SITE_URL, publicKey: publique, privateKey: privee },
-        TTL: 60 * 60 * 12,
-        urgency: 'high' as const,
-      };
-      const resultats = await Promise.allSettled(
-        cibles.map(({ a }) =>
-          webpush.sendNotification({ endpoint: a.endpoint, keys: { p256dh: a.p256dh, auth: a.auth } }, charge, options),
-        ),
+      const envoyees = await this.envoyerAux(
+        cibles.map(({ a }) => a),
+        n,
+        (endpoint) => this.desabonner(endpoint),
       );
-      let envoyees = 0;
-      for (const [i, r] of resultats.entries()) {
-        if (r.status === 'fulfilled') {
-          envoyees++;
-          continue;
-        }
-        const code = (r.reason as { statusCode?: number }).statusCode;
-        if (code === 404 || code === 410) {
-          await this.desabonner(cibles[i].a.endpoint); // appareil désinstallé ou permission retirée
-        } else {
-          this.log.warn(`Échec d'envoi (${code ?? 'réseau'}) : ${(r.reason as Error).message}`);
-        }
-      }
       return { appareils: cibles.length, envoyees };
     } catch (e) {
       this.log.error(`Notifications indisponibles : ${(e as Error).message}`);
@@ -132,8 +140,8 @@ export class NotificationsService {
 export class NotificationsController {
   constructor(@Inject(NotificationsService) private readonly service: NotificationsService) {}
 
+  /** Clé publique (publique par nature) : sert aussi aux clients du site pour les alertes de stock. */
   @Get('cle')
-  @UseGuards(ConnecteGuard)
   async cle() {
     return { cle: (await this.service.clesVapid()).publique };
   }

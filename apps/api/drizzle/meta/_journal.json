@@ -50,6 +50,13 @@
       "when": 1797525581339,
       "tag": "0006_livraison_grands_clients",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797528076301,
+      "tag": "0007_alertes_stock",
+      "breakpoints": true
     }
   ]
 }

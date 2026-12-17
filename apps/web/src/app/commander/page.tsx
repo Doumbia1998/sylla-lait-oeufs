@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ENTREPRISE } from '@/lib/entreprise';
 import { fcfa } from '@/lib/format';
+import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
 import { PAIEMENTS, type ModePaiement, type Produit } from '@/lib/types';
 import styles from './commander.module.css';
 
@@ -30,7 +31,7 @@ export default function Commander() {
       .then((liste: Produit[]) => {
         setProduits(liste);
         const ajout = Number(new URLSearchParams(window.location.search).get('ajout'));
-        if (ajout && liste.some((p) => p.id === ajout && p.prixFcfa != null)) setQte({ [ajout]: 1 });
+        if (ajout && liste.some((p) => p.id === ajout && p.prixFcfa != null && p.disponible !== 0)) setQte({ [ajout]: 1 });
       })
       .catch(() => setErreur(`Catalogue indisponible. Commandez sur WhatsApp au ${ENTREPRISE.whatsapp[0]}.`));
     fetch('/api/zones').then((r) => (r.ok ? r.json() : [])).then(setZones).catch(() => {});
@@ -115,14 +116,17 @@ export default function Commander() {
               <div>
                 <strong>{p.nom}</strong>
                 <div className="doux">{p.format} · {fcfa(p.prixFcfa)}</div>
+                {p.prixFcfa != null && <PastilleStock disponible={p.disponible} />}
               </div>
               {p.prixFcfa == null ? (
                 <span className="doux">Bientôt</span>
+              ) : p.disponible === 0 ? (
+                <BoutonAlerte produitId={p.id} nom={`${p.nom} ${p.format}`} compact />
               ) : (
                 <div className={styles.compteur}>
                   <button type="button" aria-label={`Retirer ${p.nom}`} onClick={() => changer(p.id, -1)}>−</button>
                   <span aria-live="polite">{qte[p.id] ?? 0}</span>
-                  <button type="button" aria-label={`Ajouter ${p.nom}`} onClick={() => changer(p.id, 1)}>+</button>
+                  <button type="button" aria-label={`Ajouter ${p.nom}`} onClick={() => changer(p.id, 1)} disabled={p.disponible != null && (qte[p.id] ?? 0) >= p.disponible}>+</button>
                 </div>
               )}
             </div>

@@ -1,6 +1,6 @@
 // Service worker : rend le site installable et affiche une page de secours
 // quand il n'y a pas de réseau. Les données (/api) ne sont jamais mises en cache.
-const CACHE = 'sylla-v3';
+const CACHE = 'sylla-v4';
 const HORS_LIGNE = '/hors-ligne.html';
 
 self.addEventListener('install', (e) => {
@@ -48,7 +48,8 @@ self.addEventListener('notificationclick', (e) => {
   const url = new URL(e.notification.data?.url || '/gestion', self.location.origin).href;
   e.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((fenetres) => {
-      const ouverte = fenetres.find((f) => new URL(f.url).pathname.startsWith('/gestion'));
+      const gestion = new URL(url).pathname.startsWith('/gestion');
+      const ouverte = fenetres.find((f) => new URL(f.url).pathname.startsWith('/gestion') === gestion);
       if (ouverte) return ouverte.navigate(url).then((f) => (f || ouverte).focus());
       return self.clients.openWindow(url);
     }),

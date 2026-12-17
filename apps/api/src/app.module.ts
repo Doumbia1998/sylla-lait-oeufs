@@ -16,7 +16,7 @@ import { PertesController, PertesService } from './pertes/pertes';
 import { ProduitsController, ProduitsService } from './produits/produits';
 import { RapportsController, RapportsService } from './rapports/rapports';
 import { SanteController } from './sante/sante.controller';
-import { StockController, StockService } from './stock/stock';
+import { AlertesStockController, StockController, StockService } from './stock/stock';
 import { TableauDeBordController, TableauDeBordService } from './tableau-de-bord/tableau-de-bord';
 
 const POOL = Symbol('POOL');
@@ -43,6 +43,7 @@ export class AppModule implements OnApplicationShutdown {
         ProduitsController,
         CommandesController,
         StockController,
+        AlertesStockController,
         PertesController,
         TableauDeBordController,
         AssistantController,

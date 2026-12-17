@@ -4,7 +4,7 @@ import type { Produit } from './types';
 export async function chargerCatalogue(): Promise<Produit[]> {
   const api = process.env.API_INTERNE_URL ?? 'http://localhost:3001';
   try {
-    const r = await fetch(`${api}/api/produits`, { next: { revalidate: 300 } });
+    const r = await fetch(`${api}/api/produits`, { cache: 'no-store' });
     if (!r.ok) return [];
     return (await r.json()) as Produit[];
   } catch {
