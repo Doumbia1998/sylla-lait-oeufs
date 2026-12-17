@@ -38,7 +38,8 @@ export const modeReglement = pgEnum('mode_reglement', [
 ]);
 export const statutPaiement = pgEnum('statut_paiement', ['en_attente', 'paye']);
 export const raisonPerte = pgEnum('raison_perte', ['casse', 'perime', 'tourne', 'autre']);
-export const roleUtilisateur = pgEnum('role_utilisateur', ['admin', 'employe']);
+export const roleUtilisateur = pgEnum('role_utilisateur', ['admin', 'employe', 'livreur']);
+export const typeLivreur = pgEnum('type_livreur', ['ferme', 'externe']);
 
 /** Comptes de l'espace gestion, créés par un administrateur. */
 export const utilisateurs = pgTable('utilisateurs', {
@@ -129,6 +130,43 @@ export const reglements = pgTable(
   (t) => [index('reglements_client_idx').on(t.clientId)],
 );
 
+/** Quartiers livrés et frais de livraison payés par le client. */
+export const zones = pgTable('zones', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull().unique(),
+  fraisFcfa: integer('frais_fcfa').notNull().default(0),
+  actif: boolean('actif').notNull().default(true),
+});
+
+/**
+ * Livreurs moto-taxi. « ferme » : employé salarié, les frais de livraison reviennent à la ferme.
+ * « externe » : commissionné, le client lui paie les frais à la réception.
+ */
+export const livreurs = pgTable('livreurs', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull(),
+  telephone: text('telephone').notNull().unique(),
+  type: typeLivreur('type').notNull().default('ferme'),
+  /** Compte pour voir ses livraisons du jour dans l'application (rôle livreur). */
+  utilisateurId: integer('utilisateur_id')
+    .unique()
+    .references(() => utilisateurs.id),
+  actif: boolean('actif').notNull().default(true),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Argent remis à la ferme par un livreur (encaissements de la journée). */
+export const versementsLivreurs = pgTable('versements_livreurs', {
+  id: serial('id').primaryKey(),
+  livreurId: integer('livreur_id')
+    .notNull()
+    .references(() => livreurs.id),
+  jour: date('jour').notNull(),
+  montantFcfa: integer('montant_fcfa').notNull(),
+  recuPar: text('recu_par'),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const commandes = pgTable(
   'commandes',
   {
@@ -143,6 +181,15 @@ export const commandes = pgTable(
     dateLivraison: date('date_livraison').notNull(),
     adresse: text('adresse'),
     note: text('note'),
+    zoneId: integer('zone_id').references(() => zones.id),
+    /** Frais de livraison payés par le client (selon le quartier). */
+    fraisLivraisonFcfa: integer('frais_livraison_fcfa').notNull().default(0),
+    livreurId: integer('livreur_id').references(() => livreurs.id),
+    /** Argent reçu par le livreur à la livraison. */
+    encaisseFcfa: integer('encaisse_fcfa'),
+    /** Payée au livreur à la livraison (et non avant, par mobile money par exemple). */
+    payeeALaLivraison: boolean('payee_a_la_livraison').notNull().default(false),
+    livreeLe: timestamp('livree_le', { withTimezone: true }),
     /** Nom de la dernière personne de l'équipe qui a changé le statut. */
     modifieePar: text('modifiee_par'),
     modifieeLe: timestamp('modifiee_le', { withTimezone: true }),

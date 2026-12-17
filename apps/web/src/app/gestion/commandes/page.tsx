@@ -17,6 +17,10 @@ type Commande = {
   creeLe: string;
   modifieePar: string | null;
   modifieeLe: string | null;
+  fraisLivraisonFcfa: number;
+  encaisseFcfa: number | null;
+  livreurId: number | null;
+  livreur: { id: number; nom: string; type: 'ferme' | 'externe' } | null;
   client: { nom: string; telephone: string; quartier: string | null };
   lignes: { nom: string; format: string; quantite: number }[];
 };
@@ -34,7 +38,13 @@ const whatsapp = (t: string) => `https://wa.me/223${t.replace(/^\+?223/, '')}`;
 
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
 
+type Livreur = { id: number; nom: string; type: 'ferme' | 'externe'; actif: boolean };
+
 export default function Commandes() {
+  const [livreurs, setLivreurs] = useState<Livreur[]>([]);
+  useEffect(() => {
+    apiGestion<Livreur[]>('/livreurs').then((l) => setLivreurs(l.filter((x) => x.actif))).catch(() => {});
+  }, []);
   const [date, setDate] = useState(aujourdhui);
   const [liste, setListe] = useState<Commande[] | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
@@ -49,7 +59,7 @@ export default function Commandes() {
     return () => clearInterval(minuterie);
   }, [charger]);
 
-  async function maj(id: number, d: Partial<Pick<Commande, 'statut' | 'statutPaiement'>>) {
+  async function maj(id: number, d: Partial<Pick<Commande, 'statut' | 'statutPaiement' | 'livreurId'>>) {
     if (d.statut === 'livree' && !confirm('Marquer comme livrée ? Le stock sera mis à jour.')) return;
     try {
       await apiGestion(`/commandes/${id}`, { method: 'PATCH', body: JSON.stringify(d) });
@@ -75,7 +85,7 @@ export default function Commandes() {
       <div className="carte" style={{ marginTop: 16, overflowX: 'auto' }}>
         {liste === null ? <p className="doux">Chargement…</p> : liste.length === 0 ? <p className="doux">Aucune commande pour cette date.</p> : (
           <table>
-            <thead><tr><th>N°</th><th>Client</th><th>Produits</th><th>Total</th><th>Paiement</th><th>Statut</th></tr></thead>
+            <thead><tr><th>N°</th><th>Client</th><th>Produits</th><th>Total</th><th>Paiement</th><th>Livreur</th><th>Statut</th></tr></thead>
             <tbody>
               {liste.map((c) => (
                 <tr key={c.id}>
@@ -90,7 +100,7 @@ export default function Commandes() {
                     {c.note && <><br /><em>« {c.note} »</em></>}
                   </td>
                   <td>{c.lignes.map((l, i) => <div key={i}>{l.quantite} × {l.nom} {l.format}</div>)}</td>
-                  <td>{fcfa(c.totalFcfa)}</td>
+                  <td>{fcfa(c.totalFcfa)}{c.fraisLivraisonFcfa > 0 && <><br /><span className="doux">+ livraison {fcfa(c.fraisLivraisonFcfa)}</span></>}</td>
                   <td>
                     {c.modePaiement === 'credit' ? 'Grand client' : PAIEMENTS.find((p) => p.id === c.modePaiement)?.label}<br />
                     {c.modePaiement === 'credit' ? (
@@ -100,6 +110,14 @@ export default function Commandes() {
                     ) : (
                       <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, marginTop: 4 }} onClick={() => maj(c.id, { statutPaiement: 'paye' })}>Marquer payé</button>
                     )}
+                  </td>
+                  <td>
+                    <select value={c.livreurId ?? ''} aria-label={`Livreur de la commande ${c.id}`} disabled={c.statut === 'livree'}
+                      onChange={(e) => maj(c.id, { livreurId: e.target.value ? Number(e.target.value) : null })}>
+                      <option value="">À attribuer</option>
+                      {livreurs.map((l) => <option key={l.id} value={l.id}>{l.nom}{l.type === 'externe' ? ' (externe)' : ''}</option>)}
+                    </select>
+                    {c.encaisseFcfa != null && <div className="doux" style={{ fontSize: '0.85em', marginTop: 4 }}>Encaissé {fcfa(c.encaisseFcfa)}</div>}
                   </td>
                   <td>
                     <select value={c.statut} aria-label={`Statut de la commande ${c.id}`} onChange={(e) => maj(c.id, { statut: e.target.value as Statut })} disabled={c.statut === 'livree'}>

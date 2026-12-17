@@ -26,7 +26,7 @@ export default function Connexion() {
       const corps = await r.json();
       if (!r.ok) throw new Error(r.status === 401 ? 'Identifiant ou mot de passe incorrect.' : (corps.message ?? 'Connexion refusée'));
       enregistrerJeton(corps.jeton);
-      router.replace('/gestion');
+      router.replace(corps.utilisateur?.role === 'livreur' ? '/gestion/livraisons' : '/gestion');
     } catch (err) {
       setErreur(err instanceof Error ? err.message : 'Erreur');
     } finally {

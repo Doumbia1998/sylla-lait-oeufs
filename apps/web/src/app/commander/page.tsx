@@ -7,7 +7,8 @@ import { fcfa } from '@/lib/format';
 import { PAIEMENTS, type ModePaiement, type Produit } from '@/lib/types';
 import styles from './commander.module.css';
 
-type Recu = { id: number; totalFcfa: number; dateLivraison: string; modePaiement: ModePaiement };
+type Recu = { id: number; totalFcfa: number; fraisLivraisonFcfa: number; dateLivraison: string; modePaiement: ModePaiement };
+type Zone = { id: number; nom: string; fraisFcfa: number };
 
 export default function Commander() {
   const [produits, setProduits] = useState<Produit[]>([]);
@@ -16,6 +17,8 @@ export default function Commander() {
   const [nom, setNom] = useState('');
   const [telephone, setTelephone] = useState('');
   const [quartier, setQuartier] = useState('');
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [zoneId, setZoneId] = useState<number | ''>('');
   const [adresse, setAdresse] = useState('');
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
@@ -30,6 +33,7 @@ export default function Commander() {
         if (ajout && liste.some((p) => p.id === ajout && p.prixFcfa != null)) setQte({ [ajout]: 1 });
       })
       .catch(() => setErreur(`Catalogue indisponible. Commandez sur WhatsApp au ${ENTREPRISE.whatsapp[0]}.`));
+    fetch('/api/zones').then((r) => (r.ok ? r.json() : [])).then(setZones).catch(() => {});
     // Se souvenir du client sur ce téléphone
     const memo = localStorage.getItem('client');
     if (memo) {
@@ -37,6 +41,7 @@ export default function Commander() {
       setNom(c.nom ?? '');
       setTelephone(c.telephone ?? '');
       setQuartier(c.quartier ?? '');
+      if (c.zoneId) setZoneId(c.zoneId);
     }
   }, []);
 
@@ -44,6 +49,7 @@ export default function Commander() {
     () => produits.reduce((s, p) => s + (p.prixFcfa ?? 0) * (qte[p.id] ?? 0), 0),
     [produits, qte],
   );
+  const frais = zones.find((z) => z.id === zoneId)?.fraisFcfa ?? 0;
   const changer = (id: number, d: number) => setQte((q) => ({ ...q, [id]: Math.max(0, (q[id] ?? 0) + d) }));
 
   async function valider(e: React.FormEvent) {
@@ -53,20 +59,22 @@ export default function Commander() {
       .filter(([, n]) => n > 0)
       .map(([id, n]) => ({ produitId: Number(id), quantite: n }));
     if (lignes.length === 0) return setErreur('Ajoutez au moins un produit.');
+    if (zones.length > 0 && zoneId === '') return setErreur('Choisissez votre quartier.');
     setEnvoi(true);
     try {
-      const client = { nom, telephone, quartier: quartier || undefined };
+      const zone = zones.find((z) => z.id === zoneId);
+      const client = { nom, telephone, quartier: zone?.nom ?? (quartier || undefined) };
       const r = await fetch('/api/commandes', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ client, lignes, modePaiement: paiement, adresse: adresse || undefined }),
+        body: JSON.stringify({ client, lignes, modePaiement: paiement, adresse: adresse || undefined, zoneId: zoneId || undefined }),
       });
       const corps = await r.json();
       if (!r.ok) {
         const detail = corps.erreurs?.map((x: { message: string }) => x.message).join(', ');
         throw new Error(detail || corps.message || 'Commande refusée');
       }
-      localStorage.setItem('client', JSON.stringify(client));
+      localStorage.setItem('client', JSON.stringify({ ...client, zoneId: zoneId || undefined }));
       setRecu(corps);
     } catch (err) {
       setErreur(err instanceof Error ? err.message : 'Erreur, réessayez.');
@@ -82,7 +90,8 @@ export default function Commander() {
         <div className="carte">
           <h1>Commande reçue !</h1>
           <p>
-            Commande n° {recu.id} · Total <strong>{fcfa(recu.totalFcfa)}</strong> · {mode}.
+            Commande n° {recu.id} · Total <strong>{fcfa(recu.totalFcfa + (recu.fraisLivraisonFcfa ?? 0))}</strong>
+            {recu.fraisLivraisonFcfa > 0 && <> (dont livraison {fcfa(recu.fraisLivraisonFcfa)})</>} · {mode}.
           </p>
           <p>
             Livraison prévue le <strong>{new Date(`${recu.dateLivraison}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</strong> au matin.
@@ -135,13 +144,22 @@ export default function Commander() {
         <label htmlFor="tel">Téléphone</label>
         <input id="tel" required inputMode="tel" placeholder="77 00 00 00" value={telephone} onChange={(e) => setTelephone(e.target.value)} autoComplete="tel" />
         <label htmlFor="quartier">Quartier</label>
-        <input id="quartier" value={quartier} onChange={(e) => setQuartier(e.target.value)} />
+        {zones.length > 0 ? (
+          <select id="quartier" required value={zoneId} onChange={(e) => setZoneId(e.target.value ? Number(e.target.value) : '')}>
+            <option value="">Choisissez votre quartier</option>
+            {zones.map((z) => (
+              <option key={z.id} value={z.id}>{z.nom} · livraison {z.fraisFcfa > 0 ? fcfa(z.fraisFcfa) : 'offerte'}</option>
+            ))}
+          </select>
+        ) : (
+          <input id="quartier" value={quartier} onChange={(e) => setQuartier(e.target.value)} />
+        )}
         <label htmlFor="adresse">Repère pour le livreur (facultatif)</label>
         <input id="adresse" value={adresse} onChange={(e) => setAdresse(e.target.value)} placeholder="Près de la mosquée, portail bleu…" />
 
         {erreur && <p className="erreur" role="alert">{erreur}</p>}
         <button className={`bouton ${styles.valider}`} disabled={envoi}>
-          {envoi ? 'Envoi…' : `Valider · ${fcfa(total)}`}
+          {envoi ? 'Envoi…' : `Valider · ${fcfa(total + frais)}${frais > 0 ? ' (livraison comprise)' : ''}`}
         </button>
       </form>
     </main>

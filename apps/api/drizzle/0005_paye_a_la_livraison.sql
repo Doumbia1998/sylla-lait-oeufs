@@ -1,0 +1,1 @@
+ALTER TABLE "commandes" ADD COLUMN "payee_a_la_livraison" boolean DEFAULT false NOT NULL;

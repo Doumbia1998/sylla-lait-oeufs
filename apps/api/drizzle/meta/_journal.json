@@ -29,6 +29,20 @@
       "when": 1797524500028,
       "tag": "0003_fournisseurs",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797524720566,
+      "tag": "0004_livreurs",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797525076328,
+      "tag": "0005_paye_a_la_livraison",
+      "breakpoints": true
     }
   ]
 }

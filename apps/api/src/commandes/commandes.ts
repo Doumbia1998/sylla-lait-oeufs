@@ -22,7 +22,7 @@ import { jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, lots, produits } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, lots, produits, zones } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications';
 
 const telephone = z
@@ -46,6 +46,8 @@ export const nouvelleCommandeSchema = z.object({
     .optional(),
   adresse: z.string().trim().max(300).optional(),
   note: z.string().trim().max(500).optional(),
+  /** Quartier choisi dans la liste : donne les frais de livraison. */
+  zoneId: z.number().int().positive().optional(),
 });
 export type NouvelleCommande = z.infer<typeof nouvelleCommandeSchema>;
 /** Commande venant du site (paiement immédiat) ou du portail d'un grand client (à crédit). */
@@ -58,6 +60,10 @@ export type CommandeInterne = Omit<NouvelleCommande, 'modePaiement'> & {
 const statutSchema = z.object({
   statut: z.enum(['a_preparer', 'en_route', 'livree', 'annulee']).optional(),
   statutPaiement: z.enum(['en_attente', 'paye']).optional(),
+  /** Attribuer la livraison à un livreur (null = retirer). */
+  livreurId: z.number().int().positive().nullable().optional(),
+  encaisseFcfa: z.number().int().min(0).nullable().optional(),
+  payeeALaLivraison: z.boolean().optional(),
 });
 
 /** Texte de la notification envoyée à l'équipe pour une nouvelle commande. */
@@ -109,21 +115,32 @@ export class CommandesService {
       );
     }
     const dateLivraison = d.dateLivraison ?? lendemain(jourActuel(this.config.TZ_ENTREPRISE));
+    let fraisLivraisonFcfa = 0;
+    let quartier = d.client.quartier;
+    if (d.zoneId) {
+      const [z] = await this.db.select().from(zones).where(eq(zones.id, d.zoneId));
+      if (!z || !z.actif) throw new BadRequestException("Ce quartier n'est pas livré");
+      fraisLivraisonFcfa = z.fraisFcfa;
+      quartier = quartier || z.nom;
+    }
+    const client = { ...d.client, quartier };
 
     return this.db.transaction(async (tx) => {
-      const [client] = await tx
+      const [clientEnregistre] = await tx
         .insert(clients)
-        .values(d.client)
+        .values(client)
         .onConflictDoUpdate({
           target: clients.telephone,
-          set: { nom: d.client.nom, quartier: d.client.quartier ?? sql`${clients.quartier}` },
+          set: { nom: client.nom, quartier: client.quartier ?? sql`${clients.quartier}` },
         })
         .returning();
       const [commande] = await tx
         .insert(commandes)
         .values({
-          clientId: client.id,
+          clientId: clientEnregistre.id,
           modePaiement: d.modePaiement,
+          zoneId: d.zoneId,
+          fraisLivraisonFcfa,
           totalFcfa: total,
           dateLivraison,
           adresse: d.adresse,
@@ -135,16 +152,17 @@ export class CommandesService {
         const p = parId.get(l.produitId)!;
         return `${l.quantite} × ${p.nom} ${p.format}`;
       });
-      return { id: commande.id, totalFcfa: total, dateLivraison, modePaiement: d.modePaiement, resume };
+      return { id: commande.id, totalFcfa: total, fraisLivraisonFcfa, dateLivraison, modePaiement: d.modePaiement, resume };
     });
   }
 
   async lister(date?: string) {
     const jour = date ?? jourActuel(this.config.TZ_ENTREPRISE);
     const liste = await this.db
-      .select({ commande: commandes, client: clients })
+      .select({ commande: commandes, client: clients, livreur: { id: livreurs.id, nom: livreurs.nom, type: livreurs.type } })
       .from(commandes)
       .innerJoin(clients, eq(clients.id, commandes.clientId))
+      .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
       .where(eq(commandes.dateLivraison, jour))
       .orderBy(desc(commandes.creeLe));
     if (liste.length === 0) return [];
@@ -153,9 +171,10 @@ export class CommandesService {
       .from(lignesCommande)
       .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
       .where(inArray(lignesCommande.commandeId, liste.map((l) => l.commande.id)));
-    return liste.map(({ commande, client }) => ({
+    return liste.map(({ commande, client, livreur }) => ({
       ...commande,
-      client,
+      livreur,
+      client: { id: client.id, nom: client.nom, telephone: client.telephone, quartier: client.quartier, grandClient: client.grandClient },
       lignes: lignes
         .filter((l) => l.ligne.commandeId === commande.id)
         .map((l) => ({
@@ -169,12 +188,17 @@ export class CommandesService {
   }
 
   async changerStatut(id: number, d: z.infer<typeof statutSchema>, par: string) {
-    return this.db.transaction(async (tx) => {
+    const resultat = await this.db.transaction(async (tx) => {
       const [avant] = await tx.select().from(commandes).where(eq(commandes.id, id)).for('update');
       if (!avant) throw new NotFoundException('Commande introuvable');
       const [apres] = await tx
         .update(commandes)
-        .set({ ...d, modifieePar: par, modifieeLe: new Date() })
+        .set({
+          ...d,
+          ...(d.statut === 'livree' && avant.statut !== 'livree' ? { livreeLe: new Date() } : {}),
+          modifieePar: par,
+          modifieeLe: new Date(),
+        })
         .where(eq(commandes.id, id))
         .returning();
 
@@ -201,8 +225,31 @@ export class CommandesService {
           }
         }
       }
-      return apres;
+      return { avant, apres };
     });
+    const { avant, apres } = resultat;
+    if (apres.livreurId && apres.livreurId !== avant.livreurId) void this.prevenirLivreur(apres.id, apres.livreurId);
+    return apres;
+  }
+
+  /** Notification au livreur quand une livraison lui est attribuée. */
+  private async prevenirLivreur(commandeId: number, livreurId: number) {
+    const [l] = await this.db.select().from(livreurs).where(eq(livreurs.id, livreurId));
+    if (!l?.utilisateurId) return;
+    const [c] = await this.db
+      .select({ nom: clients.nom, quartier: clients.quartier })
+      .from(commandes)
+      .innerJoin(clients, eq(clients.id, commandes.clientId))
+      .where(eq(commandes.id, commandeId));
+    await this.notifications.envoyerATous(
+      {
+        titre: `Livraison n° ${commandeId}`,
+        corps: `${c?.nom ?? 'Client'}${c?.quartier ? ` · ${c.quartier}` : ''}`,
+        url: '/gestion/livraisons',
+        tag: `livraison-${commandeId}`,
+      },
+      l.utilisateurId,
+    );
   }
 }
 

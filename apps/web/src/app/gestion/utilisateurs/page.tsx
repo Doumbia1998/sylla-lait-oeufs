@@ -3,12 +3,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 
-type Role = 'admin' | 'employe';
+type Role = 'admin' | 'employe' | 'livreur';
 type Compte = { id: number; nom: string; identifiant: string; role: Role; actif: boolean };
 
 const ROLES: { id: Role; label: string; aide: string }[] = [
   { id: 'employe', label: 'Employé', aide: 'commandes, stock, pertes, assistant' },
   { id: 'admin', label: 'Administrateur', aide: 'tout, y compris les prix et les comptes' },
+  { id: 'livreur', label: 'Livreur', aide: 'seulement ses livraisons du jour (à créer plutôt dans « Livreurs »)' },
 ];
 
 /** Comptes de l'équipe : création, rôle, mot de passe, désactivation. */

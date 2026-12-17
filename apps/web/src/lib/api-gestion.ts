@@ -8,7 +8,7 @@ export function jeton(): string | null {
 export function enregistrerJeton(j: string) {
   localStorage.setItem(CLE, j);
 }
-export type Utilisateur = { id: number; nom: string; role: 'admin' | 'employe' };
+export type Utilisateur = { id: number; nom: string; role: 'admin' | 'employe' | 'livreur' };
 
 /** Personne connectée, lue dans le jeton (sans appel au serveur). */
 export function utilisateurConnecte(): Utilisateur | null {
@@ -17,7 +17,7 @@ export function utilisateurConnecte(): Utilisateur | null {
   try {
     const charge = j.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
     const p = JSON.parse(decodeURIComponent(escape(atob(charge)))) as { sub?: number; nom?: string; role?: string };
-    if (p.role !== 'admin' && p.role !== 'employe') return null;
+    if (p.role !== 'admin' && p.role !== 'employe' && p.role !== 'livreur') return null;
     return { id: p.sub ?? 0, nom: p.nom ?? 'Administrateur', role: p.role };
   } catch {
     return null;

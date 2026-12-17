@@ -28,7 +28,7 @@ const scryptAsync = promisify(scrypt) as (mdp: string, sel: Buffer, long: number
 /** Identifiant du compte principal, qui se connecte avec ADMIN_PASSWORD. */
 export const IDENTIFIANT_PRINCIPAL = 'admin';
 
-export type Role = 'admin' | 'employe';
+export type Role = 'admin' | 'employe' | 'livreur';
 /** Personne connectée, lue dans le jeton. id 0 = compte principal. */
 export type Utilisateur = { id: number; nom: string; role: Role };
 
@@ -64,9 +64,9 @@ const connexionSchema = z.object({
 
 type RequeteAuth = { headers: Record<string, string | undefined>; utilisateur?: Utilisateur };
 
-/** Toute personne connectée (administrateur ou employé). */
+/** Toute personne de l'équipe connectée, livreurs compris. */
 @Injectable()
-export class ConnecteGuard implements CanActivate {
+export class EquipeGuard implements CanActivate {
   constructor(
     @Inject(JwtService) private readonly jwt: JwtService,
     @Inject(DB) private readonly db: Db,
@@ -82,7 +82,9 @@ export class ConnecteGuard implements CanActivate {
     } catch {
       throw new UnauthorizedException('Session expirée, reconnectez-vous');
     }
-    if (p.role !== 'admin' && p.role !== 'employe') throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    if (p.role !== 'admin' && p.role !== 'employe' && p.role !== 'livreur') {
+      throw new UnauthorizedException('Session expirée, reconnectez-vous');
+    }
     const id = p.sub ?? 0;
     if (id > 0) {
       // Un compte désactivé ou modifié perd l'accès tout de suite.
@@ -92,6 +94,19 @@ export class ConnecteGuard implements CanActivate {
     } else {
       req.utilisateur = { id: 0, nom: p.nom ?? 'Administrateur', role: 'admin' };
     }
+    return true;
+  }
+}
+
+/** Administrateurs et employés (pas les livreurs, qui ne voient que leurs livraisons). */
+@Injectable()
+export class ConnecteGuard implements CanActivate {
+  constructor(@Inject(EquipeGuard) private readonly equipe: EquipeGuard) {}
+
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    await this.equipe.canActivate(ctx);
+    const req = ctx.switchToHttp().getRequest<RequeteAuth>();
+    if (req.utilisateur?.role === 'livreur') throw new ForbiddenException('Réservé à l’équipe de gestion');
     return true;
   }
 }
@@ -150,7 +165,7 @@ export class AuthController {
 export class MoiController {
   /** Qui est connecté (pour afficher le nom et les menus selon le rôle). */
   @Get()
-  @UseGuards(ConnecteGuard)
+  @UseGuards(EquipeGuard)
   moi(@Req() req: unknown) {
     return utilisateurDe(req);
   }

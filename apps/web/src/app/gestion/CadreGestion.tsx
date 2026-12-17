@@ -10,6 +10,7 @@ import styles from './gestion.module.css';
 const MENU = [
   { href: '/gestion', label: 'Tableau de bord' },
   { href: '/gestion/commandes', label: 'Commandes' },
+  { href: '/gestion/livreurs', label: 'Livreurs' },
   { href: '/gestion/grands-clients', label: 'Grands clients' },
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/fournisseurs', label: 'Fournisseurs' },
@@ -29,6 +30,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const u = utilisateurConnecte();
     if (!page && (!jeton() || !u)) router.replace('/gestion/connexion');
+    else if (u?.role === 'livreur' && chemin !== '/gestion/livraisons' && !page) router.replace('/gestion/livraisons');
     else {
       setMoi(u);
       setPret(true);
@@ -49,7 +51,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
           </span>
         </strong>
         <nav>
-          {MENU.filter((m) => !m.admin || moi?.role === 'admin').map((m) => (
+          {(moi?.role === 'livreur' ? [{ href: '/gestion/livraisons', label: 'Mes livraisons' }] : MENU.filter((m) => !m.admin || moi?.role === 'admin')).map((m) => (
             <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>
               {m.label}
             </Link>
@@ -58,7 +60,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
         <BoutonNotifications />
         {moi && (
           <p className={styles.moi}>
-            Connecté : <strong>{moi.nom}</strong> · {moi.role === 'admin' ? 'administrateur' : 'employé'}
+            Connecté : <strong>{moi.nom}</strong> · {{ admin: 'administrateur', employe: 'employé', livreur: 'livreur' }[moi.role]}
           </p>
         )}
         <button className={styles.sortir} onClick={deconnecter}>Se déconnecter</button>

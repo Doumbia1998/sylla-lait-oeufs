@@ -2,9 +2,10 @@ import { DynamicModule, Module, OnApplicationShutdown, Inject } from '@nestjs/co
 import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
 import { AssistantController, AssistantService } from './assistant/assistant';
-import { AdminGuard, AuthController, ConnecteGuard, MoiController } from './auth/auth';
+import { AdminGuard, AuthController, ConnecteGuard, EquipeGuard, MoiController } from './auth/auth';
 import { ClientGuard, GrandsClientsController, GrandsClientsService, PortailController } from './grands-clients/grands-clients';
 import { FournisseurGuard, FournisseursController, FournisseursService, PortailFournisseurController } from './fournisseurs/fournisseurs';
+import { LivreursController, LivreursService } from './livreurs/livreurs';
 import { NotificationsController, NotificationsService } from './notifications/notifications';
 import { UtilisateursController, UtilisateursService } from './utilisateurs/utilisateurs';
 import { CommandesController, CommandesService } from './commandes/commandes';
@@ -37,6 +38,7 @@ export class AppModule implements OnApplicationShutdown {
         PortailController,
         FournisseursController,
         PortailFournisseurController,
+        LivreursController,
         ProduitsController,
         CommandesController,
         StockController,
@@ -48,6 +50,7 @@ export class AppModule implements OnApplicationShutdown {
         { provide: CONFIG, useValue: config },
         { provide: DB, useValue: db },
         { provide: POOL, useValue: pool },
+        EquipeGuard,
         ConnecteGuard,
         AdminGuard,
         UtilisateursService,
@@ -56,6 +59,7 @@ export class AppModule implements OnApplicationShutdown {
         ClientGuard,
         FournisseursService,
         FournisseurGuard,
+        LivreursService,
         ProduitsService,
         CommandesService,
         StockService,

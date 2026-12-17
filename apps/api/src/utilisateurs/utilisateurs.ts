@@ -32,11 +32,11 @@ export const nouvelUtilisateurSchema = z.object({
   nom: z.string().trim().min(2).max(80),
   identifiant,
   motDePasse,
-  role: z.enum(['admin', 'employe']).default('employe'),
+  role: z.enum(['admin', 'employe', 'livreur']).default('employe'),
 });
 export const modifUtilisateurSchema = z.object({
   nom: z.string().trim().min(2).max(80).optional(),
-  role: z.enum(['admin', 'employe']).optional(),
+  role: z.enum(['admin', 'employe', 'livreur']).optional(),
   actif: z.boolean().optional(),
   motDePasse: motDePasse.optional(),
 });

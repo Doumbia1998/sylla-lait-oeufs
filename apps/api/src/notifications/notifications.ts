@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Inject, Injectable, Logger, Post, Req, UseGuards } from '@nestjs/common';
-import { and, eq, isNull, or } from 'drizzle-orm';
+import { and, eq, isNull, ne, or } from 'drizzle-orm';
 import webpush from 'web-push';
 import { z } from 'zod';
-import { ConnecteGuard, utilisateurDe } from '../auth/auth';
+import { EquipeGuard as ConnecteGuard, utilisateurDe } from '../auth/auth';
 import { Config } from '../config';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
@@ -83,7 +83,8 @@ export class NotificationsService {
   async envoyerATous(n: Notification, seulementUtilisateur?: number) {
     try {
       const { publique, privee } = await this.clesVapid();
-      const actifs = or(isNull(abonnementsPush.utilisateurId), eq(utilisateurs.actif, true));
+      // Les livreurs ne reçoivent que les livraisons qui leur sont attribuées.
+      const actifs = or(isNull(abonnementsPush.utilisateurId), and(eq(utilisateurs.actif, true), ne(utilisateurs.role, 'livreur')));
       const filtre =
         seulementUtilisateur === undefined
           ? actifs
