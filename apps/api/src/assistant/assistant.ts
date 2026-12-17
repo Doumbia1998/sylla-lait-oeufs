@@ -10,6 +10,7 @@ import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { commandes, lignesCommande, pertes, produits } from '../db/schema';
 import { TableauDeBordService } from '../tableau-de-bord/tableau-de-bord';
+import { jourEffectifEntre } from '../commandes/jour-effectif';
 
 const questionSchema = z.object({ question: z.string().trim().min(1).max(500) });
 
@@ -48,6 +49,9 @@ export function reponseIntegree(question: string, d: Donnees): string {
   }
   if (/(perte|marge|benefice|mois)/.test(q)) {
     const m = d.mois;
+    if (m.ventesFcfa > 0 && m.coutProduitsFcfa === 0) {
+      return `Ce mois-ci : ventes livrées ${fcfa(m.ventesFcfa)}, pertes ${fcfa(m.pertesFcfa)}. Je ne connais pas encore le prix d’achat du lait et des œufs vendus, donc je ne peux pas calculer la vraie marge. Indiquez le prix d’achat quand vous enregistrez les collectes dans « Stock et lots ».`;
+    }
     return `Ce mois-ci : ventes livrées ${fcfa(m.ventesFcfa)}, coût des produits ${fcfa(m.coutProduitsFcfa)}, pertes ${fcfa(m.pertesFcfa)}. Marge nette : ${fcfa(m.margeNetteFcfa)}, soit ${m.margePourcent} % des ventes.`;
   }
   if (/(vend|vente|commande|aujourd|jour|chiffre)/.test(q)) {
@@ -82,7 +86,7 @@ export class AssistantService {
       .from(lignesCommande)
       .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
       .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
-      .where(and(eq(commandes.dateLivraison, jour), ne(commandes.statut, 'annulee')))
+      .where(and(jourEffectifEntre(this.config.TZ_ENTREPRISE, jour, jour), ne(commandes.statut, 'annulee')))
       .groupBy(produits.id);
 
     const maintenant = Date.now();

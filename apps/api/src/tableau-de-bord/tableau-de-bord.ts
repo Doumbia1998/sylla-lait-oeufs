@@ -1,12 +1,13 @@
 import { Controller, Get, Inject, Injectable, UseGuards } from '@nestjs/common';
-import { and, eq, gte, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, ne, sql } from 'drizzle-orm';
 import { ConnecteGuard } from '../auth/auth';
 import { Config } from '../config';
-import { debutDuMois, jourActuel, lendemain } from '../commun/dates';
+import { debutDuMois, jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { DB, Db } from '../db/client';
 import { commandes, lignesCommande, pertes } from '../db/schema';
 import { StockService } from '../stock/stock';
+import { jourEffectifEntre } from '../commandes/jour-effectif';
 
 @Injectable()
 export class TableauDeBordService {
@@ -26,7 +27,8 @@ export class TableauDeBordService {
         nombre: sql<number>`count(*)::int`,
       })
       .from(commandes)
-      .where(and(eq(commandes.dateLivraison, jour), ne(commandes.statut, 'annulee')));
+      // Une commande compte le jour où elle est livrée (ou le jour prévu si elle ne l'est pas encore).
+      .where(and(jourEffectifEntre(this.config.TZ_ENTREPRISE, jour, jour), ne(commandes.statut, 'annulee')));
 
     // Marge du mois : commandes livrées − coût des produits − pertes.
     const [ventesMois] = await this.db
@@ -36,7 +38,7 @@ export class TableauDeBordService {
       })
       .from(lignesCommande)
       .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
-      .where(and(eq(commandes.statut, 'livree'), gte(commandes.dateLivraison, mois), lt(commandes.dateLivraison, lendemain(jour))));
+      .where(and(eq(commandes.statut, 'livree'), jourEffectifEntre(this.config.TZ_ENTREPRISE, mois, jour)));
 
     const [pertesMois] = await this.db
       .select({ total: sql<number>`coalesce(sum(${pertes.coutFcfa}), 0)::int` })
