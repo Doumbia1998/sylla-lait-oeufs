@@ -1,0 +1,27 @@
+.totalComptes {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: var(--bleu-clair); border-radius: 10px; padding: 10px 14px;
+}
+.totalComptes strong { font-size: 1.2em; }
+.comptes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow-y: auto; }
+.comptes button {
+  width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer;
+  background: #fff; border: 1px solid var(--bord); border-radius: 12px; padding: 10px 12px; font: inherit; color: var(--texte);
+}
+.comptes button:hover, .comptes button:focus-visible { border-color: var(--bleu); background: #fafbff; }
+.nom { flex: 1; display: grid; min-width: 0; }
+.nom small { color: var(--texte-doux); font-size: 0.82em; }
+.fleche { font-size: 1.4em; color: var(--texte-doux); }
+.choisi { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.choisi h2 { margin: 0; }
+.fiche { display: grid; gap: 10px; }
+.chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.chiffres > div { border: 1px solid var(--bord); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; }
+.chiffres span { font-size: 0.85em; color: var(--texte-doux); }
+.chiffres strong { font-size: 1.15em; }
+.chiffres .vert strong { color: var(--vert); }
+.chiffres .rouge { border-color: #f5c2c2; background: #fff7f7; }
+.chiffres .rouge strong { color: var(--rouge); }
+.fiche summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.defile { max-height: 300px; overflow: auto; }
+.defile table { font-size: 0.92em; }
