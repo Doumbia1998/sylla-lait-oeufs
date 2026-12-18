@@ -23,6 +23,7 @@ const SUGGESTIONS = [
   { court: 'Livreurs', question: 'Combien les livreurs ont encaissé et versé aujourd’hui ?' },
   { court: 'Fournisseurs', question: 'Combien je dois aux fournisseurs ?' },
   { court: 'Meilleurs clients', question: 'Quels sont mes meilleurs clients ce mois-ci ?' },
+  { court: 'Dépenses du mois', question: 'Combien j’ai dépensé ce mois-ci ?' },
 ];
 
 // Reconnaissance vocale du navigateur (Chrome, Android…). Types minimaux.

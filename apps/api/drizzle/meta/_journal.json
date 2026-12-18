@@ -57,6 +57,13 @@
       "when": 1797528076301,
       "tag": "0007_alertes_stock",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797593893526,
+      "tag": "0008_depenses",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ type Resume = {
   jour: string;
   ventesDuJourFcfa: number;
   commandesDuJour: number;
-  mois: { ventesFcfa: number; coutProduitsFcfa: number; pertesFcfa: number; margeNetteFcfa: number; margePourcent: number };
+  mois: { ventesFcfa: number; coutProduitsFcfa: number; pertesFcfa: number; depensesFcfa?: number; margeNetteFcfa: number; margePourcent: number };
   lotsAEcouler: { code: string; produit: string; quantiteRestante: number; expireLe: string; valeurFcfa: number }[];
 };
 
@@ -45,7 +45,7 @@ export default function TableauDeBord() {
       <div className="grille" style={{ marginTop: 16 }}>
         <div className="carte"><div className="doux">Ventes du jour</div><h2>{fcfa(r.ventesDuJourFcfa)}</h2></div>
         <div className="carte"><div className="doux">Commandes du jour</div><h2>{r.commandesDuJour}</h2></div>
-        <div className="carte"><div className="doux">Marge nette du mois</div><h2>{fcfa(r.mois.margeNetteFcfa)}</h2><div className="doux">{r.mois.margePourcent} % des ventes livrées</div></div>
+        <div className="carte"><div className="doux">Bénéfice net du mois</div><h2>{fcfa(r.mois.margeNetteFcfa)}</h2><div className="doux">{r.mois.margePourcent} % des ventes livrées</div></div>
         <div className="carte"><div className="doux">À écouler avant 12 h</div><h2>{r.lotsAEcouler.length} lot{r.lotsAEcouler.length > 1 ? 's' : ''}</h2></div>
       </div>
 
@@ -77,7 +77,8 @@ export default function TableauDeBord() {
               <tr><td>Ventes livrées</td><td>{fcfa(r.mois.ventesFcfa)}</td></tr>
               <tr><td>Coût des produits</td><td>{fcfa(r.mois.coutProduitsFcfa)}</td></tr>
               <tr><td>Pertes</td><td>{fcfa(r.mois.pertesFcfa)}</td></tr>
-              <tr><td><strong>Marge nette</strong></td><td><strong>{fcfa(r.mois.margeNetteFcfa)}</strong></td></tr>
+              <tr><td><Link href="/gestion/depenses">Dépenses</Link></td><td>{fcfa(r.mois.depensesFcfa ?? 0)}</td></tr>
+              <tr><td><strong>Bénéfice net</strong></td><td><strong>{fcfa(r.mois.margeNetteFcfa)}</strong></td></tr>
             </tbody>
           </table>
         </section>

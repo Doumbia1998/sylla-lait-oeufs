@@ -5,9 +5,10 @@ import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, livreurs, lots, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
+import { clients, commandes, depenses, lignesCommande, livreurs, lots, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
 import { situationLivreur } from '../livreurs/situation';
-import { jourEffectif, jourEffectifEntre } from '../commandes/jour-effectif';
+import { jourEffectif, jourEffectifEntre, jourEffectifSql } from '../commandes/jour-effectif';
+import { CATEGORIES_DEPENSES } from '../depenses/depenses';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
@@ -22,7 +23,7 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients'] as const;
+const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses'] as const;
 type TypeRapport = (typeof TYPES)[number];
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -73,6 +74,8 @@ export class RapportsService {
         return this.marges(p.du, p.au);
       case 'clients':
         return this.clientsPotentiels(p.du, p.au);
+      case 'depenses':
+        return this.depenses(p.du, p.au);
     }
   }
 
@@ -523,15 +526,17 @@ export class RapportsService {
     const lues = await this.db
       .select({
         produitId: lignesCommande.produitId,
-        jour: commandes.dateLivraison,
+        jour: jourEffectifSql(this.tz),
         quantite: lignesCommande.quantite,
         prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa,
         coutUnitaireFcfa: lignesCommande.coutUnitaireFcfa,
       })
       .from(lignesCommande)
       .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
-      .where(and(gte(commandes.dateLivraison, du), lte(commandes.dateLivraison, au), ne(commandes.statut, 'annulee')));
+      .where(and(jourEffectifEntre(this.tz, du, au), ne(commandes.statut, 'annulee')));
     const lignes: LigneVendue[] = lues;
+    const listeDepenses = await this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au)));
+    const totalDepenses = somme(listeDepenses, (x) => x.montantFcfa);
     // Prix d'achat des lots : ceux de la période (et du mois d'avant), sinon tous.
     const lotsPeriode = await this.db
       .select({ produitId: lots.produitId, quantite: lots.quantiteInitiale, prixAchatFcfa: lots.prixAchatFcfa })
@@ -572,6 +577,8 @@ export class RapportsService {
         { libelle: 'Taux de marge', valeur: taux(total.marge, avecCout), type: 'pourcent', accent: 'vert' },
         { libelle: 'Ventes sans coût connu', valeur: total.sansCout, type: 'fcfa', accent: total.sansCout ? 'rouge' : undefined },
         { libelle: 'Pertes (ventes manquées)', valeur: manque, type: 'fcfa' },
+        { libelle: 'Dépenses (charbon, courant, salaires…)', valeur: totalDepenses, type: 'fcfa' },
+        { libelle: 'Bénéfice net (marge − dépenses)', valeur: total.marge - totalDepenses, type: 'fcfa', accent: total.marge - totalDepenses >= 0 ? 'vert' : 'rouge' },
       ],
       sections: [
         {
@@ -613,7 +620,75 @@ export class RapportsService {
       ],
       note:
         "Coût d'achat : le coût de revient du produit (menu « Produits et prix ») ou, s'il n'est pas rempli, le prix d'achat moyen des lots des fournisseurs. " +
-        "Les ventes sans coût connu ne comptent pas dans la marge. Les pertes ne sont pas payées aux fournisseurs : elles sont montrées à part, en ventes manquées.",
+        "Les ventes sans coût connu ne comptent pas dans la marge. Les pertes ne sont pas payées aux fournisseurs : elles sont montrées à part, en ventes manquées. " +
+        'Bénéfice net : la marge moins les dépenses du menu « Dépenses ».',
+    };
+  }
+
+  async depenses(du: string, au: string): Promise<Rapport> {
+    const liste = await this.db
+      .select()
+      .from(depenses)
+      .where(and(gte(depenses.jour, du), lte(depenses.jour, au)))
+      .orderBy(asc(depenses.jour), asc(depenses.id));
+    const total = somme(liste, (x) => x.montantFcfa);
+    const parCat = new Map<string, { n: number; m: number }>();
+    for (const x of liste) {
+      const c = parCat.get(x.categorie) ?? { n: 0, m: 0 };
+      parCat.set(x.categorie, { n: c.n + 1, m: c.m + x.montantFcfa });
+    }
+    const cats = [...parCat.entries()].sort((a, b) => b[1].m - a[1].m);
+    const jours = [...new Set(liste.map((x) => x.jour))].sort();
+    const cat = (c: string) => CATEGORIES_DEPENSES[c] ?? c;
+    return {
+      titre: 'Rapport des dépenses',
+      du,
+      au,
+      resume: [
+        { libelle: 'Total des dépenses', valeur: total, type: 'fcfa', accent: 'rouge' },
+        { libelle: 'Nombre de dépenses', valeur: liste.length, type: 'nombre' },
+        ...cats.slice(0, 4).map(([c, v]) => ({ libelle: cat(c).split(' (')[0], valeur: v.m, type: 'fcfa' as const })),
+      ],
+      sections: [
+        {
+          titre: 'Par catégorie',
+          colonnes: [
+            { titre: 'Catégorie', type: 'texte' },
+            { titre: 'Nombre', type: 'nombre' },
+            { titre: 'Montant', type: 'fcfa' },
+            { titre: 'Part', type: 'pourcent' },
+          ],
+          lignes: cats.map(([c, v]) => [cat(c), v.n, v.m, taux(v.m, total)]),
+          total: ['Total', liste.length, total, total ? 100 : 0],
+          vide: 'Aucune dépense sur cette période.',
+        },
+        {
+          titre: 'Par jour',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'Nombre', type: 'nombre' },
+            { titre: 'Montant', type: 'fcfa' },
+          ],
+          lignes: jours.map((j) => {
+            const l = liste.filter((x) => x.jour === j);
+            return [j, l.length, somme(l, (x) => x.montantFcfa)];
+          }),
+          vide: 'Aucune dépense sur cette période.',
+        },
+        {
+          titre: 'Détail des dépenses',
+          colonnes: [
+            { titre: 'Date', type: 'date' },
+            { titre: 'Catégorie', type: 'texte' },
+            { titre: 'Bénéficiaire / détail', type: 'texte' },
+            { titre: 'Mode', type: 'texte' },
+            { titre: 'Montant', type: 'fcfa' },
+          ],
+          lignes: liste.map((x) => [x.jour, cat(x.categorie), [x.beneficiaire, x.description].filter(Boolean).join(' · '), MODES[x.mode] ?? x.mode, x.montantFcfa]),
+          total: ['Total', '', '', '', total],
+          vide: 'Aucune dépense sur cette période.',
+        },
+      ],
     };
   }
 

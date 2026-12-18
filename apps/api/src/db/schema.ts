@@ -298,3 +298,21 @@ export const alertesStock = pgTable(
   },
   (t) => [unique('alertes_stock_produit_endpoint').on(t.produitId, t.endpoint)],
 );
+
+/** Dépenses de la ferme : charbon, électricité, salaires, transport, emballages… */
+export const depenses = pgTable(
+  'depenses',
+  {
+    id: serial('id').primaryKey(),
+    jour: date('jour').notNull(),
+    categorie: text('categorie').notNull(),
+    montantFcfa: integer('montant_fcfa').notNull(),
+    mode: modeReglement('mode').notNull().default('especes'),
+    /** À qui l'argent a été donné (employé, fournisseur de charbon, EDM…). */
+    beneficiaire: text('beneficiaire'),
+    description: text('description'),
+    enregistrePar: text('enregistre_par'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('depenses_jour_idx').on(t.jour)],
+);

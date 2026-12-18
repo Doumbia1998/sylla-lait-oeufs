@@ -26,7 +26,7 @@ const CONSIGNES = `Tu es l'assistant de gestion de Sylla Ferme (lait frais, fen�
 Tu réponds à l'équipe de la ferme, en 1 à 5 phrases courtes, comme dans une messagerie.
 Réponds dans la langue de la question : en français simple, ou en bamanankan (bambara) si la question est en bamanankan. En bamanankan, garde les chiffres et les noms des produits comme ils sont, et écris les montants en FCFA.
 Tes réponses peuvent être lues à voix haute : pas de tableaux, pas de markdown.
-Tu as des outils pour lire tout le logiciel : ventes, règlements, impayés par client, livreurs (encaissé, versé, frais), marges, clients, fournisseurs. Utilise-les dès que la question en a besoin, avec les bonnes dates (aujourd'hui = la date donnée).
+Tu as des outils pour lire tout le logiciel : ventes, règlements, impayés par client, livreurs (encaissé, versé, frais), marges (avec le bénéfice net après dépenses), clients, fournisseurs, dépenses (charbon, électricité, salaires…). Utilise-les dès que la question en a besoin, avec les bonnes dates (aujourd'hui = la date donnée).
 Tu t'appuies uniquement sur ces chiffres. Si un chiffre manque, dis-le simplement. Tu peux donner un conseil court et concret.`;
 
 /** Outils que Claude peut appeler pour lire les données de l'application. */
@@ -34,11 +34,11 @@ const OUTILS = [
   {
     name: 'rapport',
     description:
-      "Lit un rapport du logiciel sur une période. ventes : ventes par jour et par produit. reglements : argent reçu (grands clients, payé d'avance, encaissé par les livreurs, versé en caisse). impayes : ce que chaque client doit encore. livreurs : courses, encaissé, versé, reste à verser, frais de livraison, détail des livraisons. marges : bénéfice par produit. clients : meilleurs clients, nouveaux, à relancer.",
+      "Lit un rapport du logiciel sur une période. ventes : ventes par jour et par produit. reglements : argent reçu (grands clients, payé d'avance, encaissé par les livreurs, versé en caisse). impayes : ce que chaque client doit encore. livreurs : courses, encaissé, versé, reste à verser, frais de livraison, détail des livraisons. marges : bénéfice par produit et bénéfice net après dépenses. depenses : dépenses par catégorie (charbon, électricité, salaires…), par jour et en détail. clients : meilleurs clients, nouveaux, à relancer.",
     input_schema: {
       type: 'object' as const,
       properties: {
-        type: { type: 'string', enum: ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients'] },
+        type: { type: 'string', enum: ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses'] },
         du: { type: 'string', description: 'Date de début AAAA-MM-JJ' },
         au: { type: 'string', description: 'Date de fin AAAA-MM-JJ' },
       },
@@ -96,13 +96,14 @@ export function reponseIntegree(question: string, d: Donnees): string {
     if (m.ventesFcfa > 0 && m.coutProduitsFcfa === 0) {
       return `Ce mois-ci : ventes livrées ${fcfa(m.ventesFcfa)}, pertes ${fcfa(m.pertesFcfa)}. Je ne connais pas encore le prix d’achat du lait et des œufs vendus, donc je ne peux pas calculer la vraie marge. Indiquez le prix d’achat quand vous enregistrez les collectes dans « Stock et lots ».`;
     }
-    return `Ce mois-ci : ventes livrées ${fcfa(m.ventesFcfa)}, coût des produits ${fcfa(m.coutProduitsFcfa)}, pertes ${fcfa(m.pertesFcfa)}. Marge nette : ${fcfa(m.margeNetteFcfa)}, soit ${m.margePourcent} % des ventes.`;
+    const dep = 'depensesFcfa' in m && m.depensesFcfa ? `, dépenses ${fcfa(m.depensesFcfa)}` : '';
+    return `Ce mois-ci : ventes livrées ${fcfa(m.ventesFcfa)}, coût des produits ${fcfa(m.coutProduitsFcfa)}, pertes ${fcfa(m.pertesFcfa)}${dep}. Bénéfice net : ${fcfa(m.margeNetteFcfa)}, soit ${m.margePourcent} % des ventes.`;
   }
   if (/(vend|vente|commande|aujourd|jour|chiffre)/.test(q)) {
     const detail = d.venduAujourdhui.map((v) => `${v.quantite} × ${v.produit}`).join(', ');
     return `Aujourd’hui : ${fcfa(d.ventesDuJourFcfa)} de ventes, ${d.commandesDuJour} commande${d.commandesDuJour > 1 ? 's' : ''}.${detail ? ` Détail : ${detail}.` : ''}`;
   }
-  return 'Je peux vous répondre sur les ventes, les règlements, les impayés, les livreurs, les clients, les fournisseurs, le lait à écouler, les œufs cassés, les pertes et la marge. Ajoutez « hier », « semaine », « mois » ou « année » pour changer la période.';
+  return 'Je peux vous répondre sur les ventes, les dépenses, les règlements, les impayés, les livreurs, les clients, les fournisseurs, le lait à écouler, les œufs cassés, les pertes et la marge. Ajoutez « hier », « semaine », « mois » ou « année » pour changer la période.';
 }
 
 @Injectable()
@@ -185,6 +186,8 @@ export class AssistantService {
     else if (/annee|\ban\b|\bsan\b/.test(q)) periode = { du: `${j.slice(0, 4)}-01-01`, au: j, texte: 'cette année' };
 
     const lire = async (type: string, p = periode) => rapportEnPhrase(await this.rapports.rapport(type, p.du, p.au), p.texte);
+    if (/depense|charbon|courant|electric|salaire|carburant|essence|emballage|sachet|loyer|musaka|warisɔrɔ/.test(q))
+      return lire('depenses', periode.du === j && !/aujourd|\bbi\b/.test(q) ? { du: `${j.slice(0, 7)}-01`, au: j, texte: 'ce mois-ci' } : periode);
     if (/impaye|dette|doit|doivent|credit|juru/.test(q)) return lire('impayes', periode.du === j ? { du: '2000-01-01', au: j, texte: 'à ce jour' } : periode);
     if (/fournisseur|eleveur|sɔrɔbaga/.test(q)) {
       const l = await this.fournisseurs.lister();

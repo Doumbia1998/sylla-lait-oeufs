@@ -5,6 +5,7 @@ import { DB, Db } from '../db/client';
 import {
   clients,
   commandes,
+  depenses,
   fournisseurs,
   lignesCommande,
   livreurs,
@@ -21,6 +22,7 @@ import {
 export const TYPES_SUPPRESSION = [
   'commande',
   'reglement',
+  'depense',
   'versement',
   'paiement-fournisseur',
   'perte',
@@ -55,6 +57,11 @@ export class SuppressionsService {
           return this.commande(tx, id);
         case 'reglement':
           return this.simple(tx, reglements, id, 'Règlement');
+        case 'depense': {
+          const r = await tx.delete(depenses).where(eq(depenses.id, id)).returning({ id: depenses.id });
+          if (!r.length) throw new NotFoundException('Dépense introuvable');
+          return { ok: true, message: 'Dépense supprimée.' };
+        }
         case 'versement':
           return this.simple(tx, versementsLivreurs, id, 'Versement');
         case 'paiement-fournisseur':

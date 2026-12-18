@@ -5,7 +5,7 @@ import { Config } from '../config';
 import { debutDuMois, jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { DB, Db } from '../db/client';
-import { commandes, lignesCommande, pertes } from '../db/schema';
+import { commandes, depenses, lignesCommande, pertes } from '../db/schema';
 import { StockService } from '../stock/stock';
 import { jourEffectifEntre } from '../commandes/jour-effectif';
 
@@ -45,8 +45,13 @@ export class TableauDeBordService {
       .from(pertes)
       .where(gte(pertes.creeLe, new Date(`${mois}T00:00:00Z`)));
 
+    const [depensesMois] = await this.db
+      .select({ total: sql<number>`coalesce(sum(${depenses.montantFcfa}), 0)::int` })
+      .from(depenses)
+      .where(gte(depenses.jour, mois));
+
     const aEcouler = await this.stock.aEcouler(12);
-    const margeNette = ventesMois.ventes - ventesMois.cout - pertesMois.total;
+    const margeNette = ventesMois.ventes - ventesMois.cout - pertesMois.total - depensesMois.total;
 
     return {
       jour,
@@ -56,6 +61,7 @@ export class TableauDeBordService {
         ventesFcfa: ventesMois.ventes,
         coutProduitsFcfa: ventesMois.cout,
         pertesFcfa: pertesMois.total,
+        depensesFcfa: depensesMois.total,
         margeNetteFcfa: margeNette,
         margePourcent: ventesMois.ventes ? Math.round((margeNette / ventesMois.ventes) * 100) : 0,
       },

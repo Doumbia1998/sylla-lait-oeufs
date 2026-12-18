@@ -17,6 +17,7 @@ const MENU = [
   { href: '/gestion/stock', label: 'Stock et lots' },
   { href: '/gestion/fournisseurs', label: 'Fournisseurs' },
   { href: '/gestion/pertes', label: 'Pertes' },
+  { href: '/gestion/depenses', label: 'Dépenses' },
   { href: '/gestion/assistant', label: 'Assistant IA' },
   { href: '/gestion/produits', label: 'Produits et prix', admin: true },
   { href: '/gestion/utilisateurs', label: 'Utilisateurs', admin: true },

@@ -25,6 +25,7 @@ const RAPPORTS = [
   { id: 'livreurs', label: 'Livreurs', aide: 'Encaissé, versé et reste à verser' },
   { id: 'marges', label: 'Marges', aide: 'Bénéfice par produit et par jour' },
   { id: 'clients', label: 'Clients potentiels', aide: 'Meilleurs, nouveaux, à relancer' },
+  { id: 'depenses', label: 'Dépenses', aide: 'Charbon, courant, salaires… par catégorie' },
 ] as const;
 
 const dateFr = (j: string) => j.split('-').reverse().join('/');

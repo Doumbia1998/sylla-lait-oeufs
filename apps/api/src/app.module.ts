@@ -14,6 +14,7 @@ import { CONFIG } from './commun/tokens';
 import { DB, Db } from './db/client';
 import { PertesController, PertesService } from './pertes/pertes';
 import { ProduitsController, ProduitsService } from './produits/produits';
+import { DepensesController, DepensesService } from './depenses/depenses';
 import { SuppressionsController, SuppressionsService } from './suppressions/suppressions';
 import { MonRapportController, RapportsController, RapportsService } from './rapports/rapports';
 import { SanteController } from './sante/sante.controller';
@@ -51,6 +52,7 @@ export class AppModule implements OnApplicationShutdown {
         RapportsController,
         MonRapportController,
         SuppressionsController,
+        DepensesController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -62,6 +64,7 @@ export class AppModule implements OnApplicationShutdown {
         UtilisateursService,
         RapportsService,
         SuppressionsService,
+        DepensesService,
         NotificationsService,
         GrandsClientsService,
         ClientGuard,
