@@ -2,7 +2,8 @@
 
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
-import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
+import { apiGestion, jeton, utilisateurConnecte } from '@/lib/api-gestion';
+import { ApercuPdf } from '@/components/ApercuPdf';
 import { dateFr, ECHEANCES, Echeance, LigneReleve, MODES_REGLEMENT, Situation } from '@/lib/compte';
 import { fcfa, telephone } from '@/lib/format';
 
@@ -23,6 +24,8 @@ type GrandClient = {
 type Zone = { id: number; nom: string; fraisFcfa: number; actif: boolean };
 
 const entier = (v: string) => v.replace(/\D/g, '');
+type Facture = { id: number; numero: string; du: string; au: string; totalFcfa: number; resteFcfa: number; creeLe: string };
+const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
 
 /** Grands clients : comptes du portail, créances, relevés et règlements. */
 export default function GrandsClients() {
@@ -35,6 +38,10 @@ export default function GrandsClients() {
   const [erreur, setErreur] = useState<string | null>(null);
   const [nouveau, setNouveau] = useState({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine' as Echeance, plafond: '', zoneId: '', gratuiteDes: '' });
   const [reglement, setReglement] = useState({ montant: '', mode: 'especes', reference: '', recuLe: '' });
+  const [factures, setFactures] = useState<Facture[]>([]);
+  const [periodeFacture, setPeriodeFacture] = useState(() => ({ du: `${aujourdhui().slice(0, 7)}-01`, au: aujourdhui() }));
+  const [enCours, setEnCours] = useState<string | null>(null);
+  const [apercu, setApercu] = useState<{ blob: Blob; numero: string } | null>(null);
 
   const charger = useCallback(() => {
     apiGestion<GrandClient[]>('/grands-clients').then(setListe).catch((e) => setErreur(e.message));
@@ -54,6 +61,62 @@ export default function GrandsClients() {
     if (choisi == null) return;
     apiGestion<{ lignes: LigneReleve[] }>(`/grands-clients/${choisi}/releve`).then((r) => setLignes(r.lignes)).catch((e) => setErreur(e.message));
   }, [choisi, liste]);
+
+  const chargerFactures = useCallback(() => {
+    if (choisi == null) return setFactures([]);
+    apiGestion<Facture[]>(`/grands-clients/${choisi}/factures`).then(setFactures).catch(() => {});
+  }, [choisi]);
+  useEffect(chargerFactures, [chargerFactures]);
+
+  async function ouvrirFacture(f: { id: number; numero: string }) {
+    setEnCours(f.numero);
+    setErreur(null);
+    try {
+      const r = await fetch(`/api/factures/${f.id}/pdf`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
+      if (!r.ok) throw new Error('La facture n’a pas pu être préparée. Réessayez.');
+      setApercu({ blob: await r.blob(), numero: f.numero });
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setEnCours(null);
+    }
+  }
+
+  async function faireFacture(c: GrandClient) {
+    setErreur(null);
+    setMessage(null);
+    setEnCours('nouvelle');
+    try {
+      const f = await apiGestion<{ id: number; numero: string; totalFcfa: number }>(`/grands-clients/${c.id}/factures`, {
+        method: 'POST',
+        body: JSON.stringify(periodeFacture),
+      });
+      setMessage(`Facture ${f.numero} faite pour ${c.nom} : ${fcfa(f.totalFcfa)}.`);
+      chargerFactures();
+      await ouvrirFacture(f);
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setEnCours(null);
+    }
+  }
+
+  function enregistrerPdf(blob: Blob, nom: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function partagerPdf(blob: Blob, nom: string) {
+    const fichier = new File([blob], nom, { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [fichier] })) await navigator.share({ files: [fichier], title: 'Facture Sylla Ferme' });
+    else enregistrerPdf(blob, nom);
+  }
 
   async function action(fn: () => Promise<unknown>, ok: string) {
     setErreur(null);
@@ -126,6 +189,15 @@ export default function GrandsClients() {
         chaque jour, chaque semaine ou chaque mois. Enregistrez ici chaque règlement reçu.
       </p>
       {message && <p role="status">{message}</p>}
+      {apercu && (
+        <ApercuPdf
+          pdf={apercu.blob}
+          titre={`Facture ${apercu.numero}`}
+          onFermer={() => setApercu(null)}
+          onTelecharger={() => enregistrerPdf(apercu.blob, `facture_${apercu.numero}.pdf`)}
+          onPartager={typeof navigator !== 'undefined' && 'share' in navigator ? () => partagerPdf(apercu.blob, `facture_${apercu.numero}.pdf`) : undefined}
+        />
+      )}
       {erreur && <p className="erreur" role="alert">{erreur}</p>}
 
       <div className="carte" style={{ overflowX: 'auto', marginBottom: 16 }}>
@@ -219,6 +291,42 @@ export default function GrandsClients() {
               </div>
             )}
           </form>
+          <section className="carte" style={{ overflowX: 'auto', display: 'grid', gap: 10, alignContent: 'start', gridColumn: '1 / -1' }}>
+            <h2 style={{ margin: 0 }}>🧾 Factures de {c.nom}</h2>
+            <p className="doux" style={{ margin: 0 }}>Choisissez la période : la facture reprend toutes les commandes de ces jours, avec ce qui est déjà payé et le reste à payer.</p>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+              <label>Du
+                <input type="date" value={periodeFacture.du} max={aujourdhui()} onChange={(e) => setPeriodeFacture({ ...periodeFacture, du: e.target.value })} />
+              </label>
+              <label>Au
+                <input type="date" value={periodeFacture.au} max={aujourdhui()} onChange={(e) => setPeriodeFacture({ ...periodeFacture, au: e.target.value })} />
+              </label>
+              <button type="button" className="bouton" onClick={() => faireFacture(c)} disabled={enCours === 'nouvelle'}>
+                {enCours === 'nouvelle' ? 'Préparation…' : 'Faire la facture'}
+              </button>
+            </div>
+            {factures.length > 0 && (
+              <table>
+                <thead><tr><th>N°</th><th>Période</th><th>Montant</th><th>Reste</th><th></th></tr></thead>
+                <tbody>
+                  {factures.map((f) => (
+                    <tr key={f.id}>
+                      <td><strong>{f.numero}</strong><br /><span className="doux">le {dateFr(f.creeLe.slice(0, 10))}</span></td>
+                      <td>{f.du === f.au ? dateFr(f.du) : `${dateFr(f.du)} au ${dateFr(f.au)}`}</td>
+                      <td>{fcfa(f.totalFcfa)}</td>
+                      <td>{f.resteFcfa > 0 ? fcfa(f.resteFcfa) : <span className="pastille vert">Payée</span>}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <button type="button" className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, marginRight: 6 }} onClick={() => ouvrirFacture(f)} disabled={enCours === f.numero}>
+                          {enCours === f.numero ? '…' : '📄 PDF'}
+                        </button>
+                        <BoutonSupprimer type="facture" id={f.id} libelle={`la facture ${f.numero}`} apres={chargerFactures} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
           <section className="carte" style={{ overflowX: 'auto' }}>
             <h2 style={{ marginTop: 0 }}>Relevé de compte</h2>
             {lignes.length === 0 ? <p className="doux">Aucune commande à crédit pour l&apos;instant.</p> : (

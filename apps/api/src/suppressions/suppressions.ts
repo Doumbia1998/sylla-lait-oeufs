@@ -6,6 +6,7 @@ import {
   clients,
   commandes,
   depenses,
+  factures,
   fournisseurs,
   lignesCommande,
   livreurs,
@@ -23,6 +24,7 @@ export const TYPES_SUPPRESSION = [
   'commande',
   'reglement',
   'depense',
+  'facture',
   'versement',
   'paiement-fournisseur',
   'perte',
@@ -61,6 +63,11 @@ export class SuppressionsService {
           const r = await tx.delete(depenses).where(eq(depenses.id, id)).returning({ id: depenses.id });
           if (!r.length) throw new NotFoundException('Dépense introuvable');
           return { ok: true, message: 'Dépense supprimée.' };
+        }
+        case 'facture': {
+          const r = await tx.delete(factures).where(eq(factures.id, id)).returning({ numero: factures.numero });
+          if (!r.length) throw new NotFoundException('Facture introuvable');
+          return { ok: true, message: `Facture ${r[0].numero} supprimée.` };
         }
         case 'versement':
           return this.simple(tx, versementsLivreurs, id, 'Versement');
@@ -162,6 +169,7 @@ export class SuppressionsService {
     }
     for (const x of cmd) await this.commande(tx, x.id);
     await tx.delete(reglements).where(eq(reglements.clientId, id));
+    await tx.delete(factures).where(eq(factures.clientId, id));
     await tx.delete(clients).where(eq(clients.id, id));
     return { ok: true, message: `Client ${c.nom} supprimé.` };
   }

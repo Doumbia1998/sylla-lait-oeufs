@@ -10,7 +10,7 @@ const VERT = '#2f7d32';
 const MARGE = 40;
 
 // Les polices PDF de base ne connaissent pas les espaces fines : on les remplace.
-const propre = (t: string) => t.replace(/[\u202f\u00a0]/g, ' ').replace(/[’]/g, "'");
+export const propre = (t: string) => t.replace(/[\u202f\u00a0]/g, ' ').replace(/[’]/g, "'");
 
 function texteCellule(v: Cellule, type: TypeColonne): string {
   if (v == null || v === '') return '';
@@ -86,7 +86,7 @@ export function rapportEnPdf(r: Rapport): Promise<Buffer> {
   });
 }
 
-function tableau(doc: PDFKit.PDFDocument, s: Section, largeur: number, bas: () => number) {
+export function tableau(doc: PDFKit.PDFDocument, s: Section, largeur: number, bas: () => number) {
   const poids = s.colonnes.map((c) => (c.type === 'texte' ? 2.2 : c.type === 'fcfa' ? 1.45 : c.type === 'date' ? 1.15 : c.type === 'pourcent' ? 0.95 : 1.3));
   const totalPoids = poids.reduce((a, b) => a + b, 0);
   const larg = poids.map((p) => (p / totalPoids) * largeur);

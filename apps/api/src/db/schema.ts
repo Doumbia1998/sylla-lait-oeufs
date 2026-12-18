@@ -9,6 +9,7 @@ import {
   timestamp,
   date,
   unique,
+  jsonb,
 } from 'drizzle-orm/pg-core';
 
 // Tous les montants sont en FCFA, en nombres entiers.
@@ -315,4 +316,25 @@ export const depenses = pgTable(
     creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('depenses_jour_idx').on(t.jour)],
+);
+
+/** Factures des grands clients. Le contenu est figé à la création : la facture ne change plus. */
+export const factures = pgTable(
+  'factures',
+  {
+    id: serial('id').primaryKey(),
+    /** FAC-2026-0001 : un compteur par année. */
+    numero: text('numero').notNull().unique(),
+    clientId: integer('client_id')
+      .notNull()
+      .references(() => clients.id),
+    du: date('du').notNull(),
+    au: date('au').notNull(),
+    totalFcfa: integer('total_fcfa').notNull(),
+    resteFcfa: integer('reste_fcfa').notNull(),
+    contenu: jsonb('contenu').notNull(),
+    creePar: text('cree_par'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('factures_client_idx').on(t.clientId)],
 );

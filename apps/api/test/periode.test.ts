@@ -30,3 +30,18 @@ describe("période d'une question", () => {
     expect(periodeDe('ventes', J).choisie).toBe(false);
   });
 });
+
+import { construireFacture } from '../src/factures/factures';
+describe('facture', () => {
+  it('regroupe les produits au même prix et calcule le reste', () => {
+    const f = construireFacture({ nom: 'Boutique', telephone: '76', quartier: null, echeance: 'semaine' }, [
+      { id: 1, date: '2026-12-01', montantFcfa: 1500, resteFcfa: 0, fraisFcfa: 500, lignes: [{ produit: 'Lait 500 ml', quantite: 5, prixUnitaireFcfa: 300 }] },
+      { id: 2, date: '2026-12-02', montantFcfa: 3800, resteFcfa: 3800, fraisFcfa: 0, lignes: [{ produit: 'Lait 500 ml', quantite: 10, prixUnitaireFcfa: 300 }, { produit: 'Fenê 500 ml', quantite: 2, prixUnitaireFcfa: 400 }] },
+    ]);
+    expect(f.lignes).toEqual([
+      { produit: 'Lait 500 ml', quantite: 15, prixUnitaireFcfa: 300, montantFcfa: 4500 },
+      { produit: 'Fenê 500 ml', quantite: 2, prixUnitaireFcfa: 400, montantFcfa: 800 },
+    ]);
+    expect([f.totalFcfa, f.payeFcfa, f.resteFcfa, f.fraisLivraisonFcfa]).toEqual([5300, 1500, 3800, 500]);
+  });
+});

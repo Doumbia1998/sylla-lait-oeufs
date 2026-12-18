@@ -46,11 +46,26 @@ export default function Portail() {
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [factures, setFactures] = useState<{ id: number; numero: string; du: string; au: string; totalFcfa: number; resteFcfa: number }[]>([]);
 
   const charger = useCallback(() => {
     apiPortail<Compte>('/compte').then(setCompte).catch((e) => setErreur(e.message));
     apiPortail<Commande[]>('/commandes').then(setCommandes).catch(() => {});
+    apiPortail<typeof factures>('/factures').then(setFactures).catch(() => {});
   }, []);
+
+  async function telechargerFacture(f: { id: number; numero: string }) {
+    const r = await fetch(`/api/portail/factures/${f.id}/pdf`, { headers: { authorization: `Bearer ${jetonPortail() ?? ''}` } });
+    if (!r.ok) return setErreur('La facture n’a pas pu être téléchargée.');
+    const url = URL.createObjectURL(await r.blob());
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `facture_${f.numero}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
 
   useEffect(() => {
     if (!jetonPortail()) {
@@ -182,6 +197,26 @@ export default function Portail() {
           </table>
         )}
       </section>
+
+      {factures.length > 0 && (
+        <section className="carte" style={{ overflowX: 'auto', marginBottom: 16 }}>
+          <h2 style={{ marginTop: 0 }}>Mes factures</h2>
+          <table>
+            <thead><tr><th>N°</th><th>Période</th><th>Montant</th><th>Reste</th><th></th></tr></thead>
+            <tbody>
+              {factures.map((f) => (
+                <tr key={f.id}>
+                  <td><strong>{f.numero}</strong></td>
+                  <td>{f.du === f.au ? dateFr(f.du) : `${dateFr(f.du)} au ${dateFr(f.au)}`}</td>
+                  <td>{fcfa(f.totalFcfa)}</td>
+                  <td>{f.resteFcfa > 0 ? fcfa(f.resteFcfa) : <span className="pastille vert">Payée</span>}</td>
+                  <td><button type="button" className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => telechargerFacture(f)}>📄 PDF</button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
 
       <section className="carte" style={{ overflowX: 'auto' }}>
         <h2 style={{ marginTop: 0 }}>Mon relevé</h2>
