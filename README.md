@@ -67,6 +67,8 @@ le swap et le pare-feu, construit l'application sur le VPS (une image à la fois
 Le domaine doit avoir un enregistrement `A` vers l'adresse IP du VPS.
 
 Pour mettre en ligne une nouvelle version : `bash /opt/sylla/deploy/mettre-a-jour.sh`
+
+Mise à jour automatique (à activer une seule fois) : `bash /opt/sylla/deploy/activer-maj-auto.sh`. Le serveur vérifie GitHub toutes les 10 minutes et met en ligne la nouvelle version s'il y en a une (journal : `/var/log/sylla-maj.log`). Pour l'arrêter : `bash /opt/sylla/deploy/activer-maj-auto.sh arreter`.
 (le site reste en ligne pendant la construction, et l'ancienne version revient si la nouvelle ne répond pas).
 
 ### Méthode automatique : GitHub Actions
