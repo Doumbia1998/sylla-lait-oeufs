@@ -33,6 +33,7 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
   - stock : saisie d'une collecte (crée un lot avec sa date d'expiration), stock par produit et seuil d'alerte ;
   - pertes : œufs cassés, lait périmé ou tourné, avec leur coût dans les marges.
   - dépenses : charbon, électricité, salaires, transport, emballages… par catégorie, avec rapport PDF ; le bénéfice net du mois (tableau de bord et rapport des marges) les déduit.
+  - caisse (`/gestion/caisse`, administrateurs) : encaisser un grand client, payer un fournisseur ou noter une dépense au même endroit ; caisse du jour, du mois, de l'année ou du… au… avec ce qui est entré (règlements, ventes payées à la ferme, versements des livreurs), ce qui est sorti (fournisseurs, dépenses), le résultat, le solde de caisse, le détail par mode de paiement, le journal de chaque opération et l'export PDF.
   - assistant IA : questions écrites ou au micro (ventes du jour, lait à écouler, œufs cassés, pertes et marge), réponse vocale, écrite ou les deux. Avec une clé Claude (`ANTHROPIC_API_KEY` dans `/opt/sylla/deploy/.env`), l'assistant répond à toutes les questions ; sans clé, il donne des réponses intégrées aux questions courantes.
 
 **Prochaines étapes :** paiement mobile money en ligne, messages WhatsApp (confirmation, bilan du soir, alertes), abonnements, tournées de livraison.

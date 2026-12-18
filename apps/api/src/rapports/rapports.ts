@@ -1,11 +1,12 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Inject, Injectable, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { and, asc, eq, gt, gte, lt, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, depenses, lignesCommande, livreurs, lots, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
+import { clients, commandes, depenses, fournisseurs, lignesCommande, livreurs, lots, paiementsFournisseurs, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
+import { CATEGORIES as CAISSE, Mouvement, rapportCaisse } from '../caisse/caisse';
 import { situationLivreur } from '../livreurs/situation';
 import { jourEffectif, jourEffectifEntre, jourEffectifSql } from '../commandes/jour-effectif';
 import { CATEGORIES_DEPENSES } from '../depenses/depenses';
@@ -24,7 +25,7 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock'] as const;
+const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock'] as const;
 /** Un impayé est « en retard » après ce nombre de jours. */
 export const JOURS_RETARD = 7;
 type TypeRapport = (typeof TYPES)[number];
@@ -81,7 +82,99 @@ export class RapportsService {
         return this.depenses(p.du, p.au);
       case 'stock':
         return this.stock(p.du, p.au);
+      case 'caisse':
+        return this.caisse(p.du, p.au);
     }
+  }
+
+  /** Caisse : entrées (clients, ventes payées, livreurs) et sorties (fournisseurs, dépenses), avec le résultat. */
+  async caisse(du: string, au: string): Promise<Rapport> {
+    const [periode, avant] = await Promise.all([this.mouvementsCaisse(du, au), this.mouvementsCaisse('1900-01-01', decalerJour(du, -1))]);
+    const soldeAvant = somme(avant, (m) => (m.sens === 'entree' ? m.montantFcfa : -m.montantFcfa));
+    return rapportCaisse(periode, soldeAvant, du, au);
+  }
+
+  async mouvementsCaisse(du: string, au: string): Promise<Mouvement[]> {
+    const tz = this.tz;
+    const [regs, ventes, vers, paie, deps] = await Promise.all([
+      this.db
+        .select({ r: reglements, client: clients.nom })
+        .from(reglements)
+        .innerJoin(clients, eq(clients.id, reglements.clientId))
+        .where(and(gte(reglements.recuLe, du), lte(reglements.recuLe, au))),
+      // Payées directement à la ferme : d'avance (mobile money…) ou à la livraison sans livreur.
+      // L'argent reçu par un livreur entre dans la caisse par son versement.
+      this.db
+        .select({ c: commandes, client: clients.nom })
+        .from(commandes)
+        .innerJoin(clients, eq(clients.id, commandes.clientId))
+        .where(
+          and(
+            jourEffectifEntre(tz, du, au),
+            ne(commandes.statut, 'annulee'),
+            ne(commandes.modePaiement, 'credit'),
+            eq(commandes.statutPaiement, 'paye'),
+            or(eq(commandes.payeeALaLivraison, false), isNull(commandes.livreurId)),
+          ),
+        ),
+      this.db
+        .select({ v: versementsLivreurs, livreur: livreurs.nom })
+        .from(versementsLivreurs)
+        .innerJoin(livreurs, eq(livreurs.id, versementsLivreurs.livreurId))
+        .where(and(gte(versementsLivreurs.jour, du), lte(versementsLivreurs.jour, au))),
+      this.db
+        .select({ p: paiementsFournisseurs, fournisseur: fournisseurs.nom })
+        .from(paiementsFournisseurs)
+        .innerJoin(fournisseurs, eq(fournisseurs.id, paiementsFournisseurs.fournisseurId))
+        .where(and(gte(paiementsFournisseurs.payeLe, du), lte(paiementsFournisseurs.payeLe, au))),
+      this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au))),
+    ]);
+    const ref = (r: string | null) => (r ? ` (${r})` : '');
+    return [
+      ...regs.map((x): Mouvement => ({
+        jour: x.r.recuLe,
+        sens: 'entree',
+        categorie: CAISSE.reglements,
+        libelle: `Règlement de ${x.client}${ref(x.r.reference)}`,
+        mode: MODES[x.r.mode] ?? x.r.mode,
+        montantFcfa: x.r.montantFcfa,
+      })),
+      ...ventes.map((x): Mouvement => ({
+        jour: jourEffectif(x.c, tz),
+        sens: 'entree',
+        categorie: CAISSE.ventes,
+        libelle: `Commande n° ${x.c.id} · ${x.client}`,
+        mode: MODES[x.c.modePaiement] ?? x.c.modePaiement,
+        montantFcfa: x.c.totalFcfa,
+      })),
+      ...vers.map((x): Mouvement => ({
+        jour: x.v.jour,
+        sens: 'entree',
+        categorie: CAISSE.livreurs,
+        libelle: `Versement de ${x.livreur}${x.v.recuPar ? ` (reçu par ${x.v.recuPar})` : ''}`,
+        mode: MODES.especes,
+        montantFcfa: x.v.montantFcfa,
+      })),
+      ...paie.map((x): Mouvement => ({
+        jour: x.p.payeLe,
+        sens: 'sortie',
+        categorie: CAISSE.fournisseurs,
+        libelle: `Paiement à ${x.fournisseur}${ref(x.p.reference)}`,
+        mode: MODES[x.p.mode] ?? x.p.mode,
+        montantFcfa: x.p.montantFcfa,
+      })),
+      ...deps.map((d): Mouvement => {
+        const cat = (CATEGORIES_DEPENSES[d.categorie] ?? d.categorie).split(' (')[0];
+        return {
+          jour: d.jour,
+          sens: 'sortie',
+          categorie: `${CAISSE.depenses} · ${cat}`,
+          libelle: [`Dépense : ${cat}`, d.beneficiaire, d.description].filter(Boolean).join(' · '),
+          mode: MODES[d.mode] ?? d.mode,
+          montantFcfa: d.montantFcfa,
+        };
+      }),
+    ];
   }
 
   async ventes(du: string, au: string): Promise<Rapport> {
@@ -961,6 +1054,11 @@ const ajouterJours = (j: string, n: number) => {
 };
 const ecartJours = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400_000);
 
+/** La caisse (résultat, argent de la ferme) est réservée aux administrateurs. */
+function verifierAcces(req: unknown, type: string) {
+  if (type === 'caisse' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('La caisse est réservée aux administrateurs');
+}
+
 type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };
 
 @Controller('rapports')
@@ -969,12 +1067,14 @@ export class RapportsController {
   constructor(@Inject(RapportsService) private readonly service: RapportsService) {}
 
   @Get(':type')
-  voir(@Param('type') type: string, @Query('du') du?: string, @Query('au') au?: string) {
+  voir(@Req() req: unknown, @Param('type') type: string, @Query('du') du?: string, @Query('au') au?: string) {
+    verifierAcces(req, type);
     return this.service.rapport(type, du, au);
   }
 
   @Get(':type/pdf')
-  async pdf(@Param('type') type: string, @Res() res: Reponse, @Query('du') du?: string, @Query('au') au?: string) {
+  async pdf(@Req() req: unknown, @Param('type') type: string, @Res() res: Reponse, @Query('du') du?: string, @Query('au') au?: string) {
+    verifierAcces(req, type);
     const r = await this.service.rapport(type, du, au);
     const pdf = await rapportEnPdf(r);
     const nom = `${type}_${r.du}${r.au !== r.du ? `_au_${r.au}` : ''}.pdf`;
