@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { MODES_REGLEMENT } from '@/lib/compte';
@@ -29,7 +30,15 @@ const PERIODES = [
 const vide = { montant: '', mode: 'especes', jour: aujourdhui(), reference: '', note: '', categorie: 'charbon', beneficiaire: '' };
 
 /** Caisse : encaisser les clients, payer les fournisseurs, noter les dépenses, et voir le résultat de la période. */
-export default function Caisse() {
+export default function PageCaisse() {
+  return (
+    <Suspense fallback={null}>
+      <Caisse />
+    </Suspense>
+  );
+}
+
+function Caisse() {
   const [admin, setAdmin] = useState<boolean | null>(null);
   useEffect(() => setAdmin(utilisateurConnecte()?.role === 'admin'), []);
   const [du, setDu] = useState(aujourdhui);
@@ -61,6 +70,16 @@ export default function Caisse() {
     if (admin) apiGestion<Record<string, string>>('/depenses/categories').then(setCategories).catch(() => {});
   }, [admin]);
   useMiseAJourAuto(charger);
+  // Liens directs du menu : /gestion/caisse?op=client ou ?op=fournisseur
+  const params = useSearchParams();
+  useEffect(() => {
+    const o = params.get('op');
+    if (o === 'client' || o === 'fournisseur' || o === 'depense') {
+      setOperation(o);
+      setQui('');
+      setMessage(null);
+    }
+  }, [params]);
 
   function choisirPeriode(p: (typeof PERIODES)[number]['id']) {
     const [d, a] = periodeRaccourci(p);
@@ -146,6 +165,7 @@ export default function Caisse() {
       </p>
 
       <form className="carte" onSubmit={enregistrer} style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
+        <h2 style={{ margin: 0 }}>Que voulez-vous faire ?</h2>
         <div className={styles.onglets} role="tablist" style={{ marginBottom: 0 }}>
           {OPERATIONS.map((o) => (
             <button key={o.id} type="button" role="tab" aria-selected={operation === o.id} onClick={() => changerOperation(o.id)}>

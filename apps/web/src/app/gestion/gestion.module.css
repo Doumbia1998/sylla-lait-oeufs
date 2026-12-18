@@ -68,3 +68,5 @@
   .toast { left: 12px; right: 12px; bottom: 12px; max-width: none; }
   .enteteMenu .cloche { display: none; }
 }
+/* Raccourcis sous « Caisse » : Encaisser un client, Payer un fournisseur */
+.menu nav a.sousLien { margin-left: 14px; padding: 8px 12px; font-size: 0.93em; border-left: 2px solid rgba(255, 255, 255, 0.35); border-radius: 0 8px 8px 0; }
