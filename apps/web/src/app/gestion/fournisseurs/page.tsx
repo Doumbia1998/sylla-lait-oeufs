@@ -4,6 +4,7 @@ import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { dateFr, MODES_REGLEMENT } from '@/lib/compte';
+import { trouves } from '../caisse/Comptes';
 import { fcfa, telephone } from '@/lib/format';
 import { DetailFournisseur, Situation, TableLivraisons } from '@/lib/fournisseurs';
 
@@ -28,6 +29,7 @@ export default function Fournisseurs() {
   const [detail, setDetail] = useState<DetailFournisseur | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [cherche, setCherche] = useState('');
   const [nouveau, setNouveau] = useState({ nom: '', telephone: '', localite: '', identifiant: '', motDePasse: '' });
   const [paiement, setPaiement] = useState({ montant: '', mode: 'especes', reference: '', payeLe: '' });
 
@@ -108,11 +110,12 @@ export default function Fournisseurs() {
 
       <div className="carte" style={{ overflowX: 'auto', marginBottom: 16 }}>
         <p style={{ marginTop: 0 }}>Total à payer aux fournisseurs : <strong>{fcfa(totalDu)}</strong></p>
+        <input type="search" value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder="🔍 Chercher un nom ou un téléphone…" aria-label="Chercher" autoComplete="off" style={{ marginBottom: 10 }} />
         {liste === null ? <p className="doux">Chargement…</p> : liste.length === 0 ? <p className="doux">Aucun fournisseur pour l&apos;instant.</p> : (
           <table>
             <thead><tr><th>Fournisseur</th><th>À payer (vendu)</th><th>En stock</th><th>Déjà payé</th><th></th></tr></thead>
             <tbody>
-              {liste.map((x) => (
+              {trouves(liste, cherche).map((x) => (
                 <tr key={x.id} style={{ opacity: x.actif ? 1 : 0.6 }}>
                   <td><strong>{x.nom}</strong><br /><a href={`tel:${x.telephone}`}>{telephone(x.telephone)}</a>{x.localite && <><br /><span className="doux">{x.localite}</span></>}</td>
                   <td><strong>{fcfa(Math.max(0, x.situation.resteAPayerFcfa))}</strong>{x.situation.resteAPayerFcfa < 0 && <><br /><span className="doux">Avance {fcfa(-x.situation.resteAPayerFcfa)}</span></>}</td>

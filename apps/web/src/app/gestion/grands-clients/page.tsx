@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, jeton, utilisateurConnecte } from '@/lib/api-gestion';
 import { ApercuPdf } from '@/components/ApercuPdf';
 import { dateFr, ECHEANCES, Echeance, LigneReleve, MODES_REGLEMENT, Situation } from '@/lib/compte';
+import { trouves } from '../caisse/Comptes';
 import { fcfa, telephone } from '@/lib/format';
 
 type GrandClient = {
@@ -36,6 +37,7 @@ export default function GrandsClients() {
   const [lignes, setLignes] = useState<LigneReleve[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [erreur, setErreur] = useState<string | null>(null);
+  const [cherche, setCherche] = useState('');
   const [nouveau, setNouveau] = useState({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine' as Echeance, plafond: '', zoneId: '', gratuiteDes: '' });
   const [reglement, setReglement] = useState({ montant: '', mode: 'especes', reference: '', recuLe: '' });
   const [factures, setFactures] = useState<Facture[]>([]);
@@ -204,6 +206,7 @@ export default function GrandsClients() {
         <p style={{ marginTop: 0 }}>
           Total à recevoir : <strong>{fcfa(totalDu)}</strong>
         </p>
+        <input type="search" value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder="🔍 Chercher un nom ou un téléphone…" aria-label="Chercher" autoComplete="off" style={{ marginBottom: 10 }} />
         {liste === null ? (
           <p className="doux">Chargement…</p>
         ) : liste.length === 0 ? (
@@ -212,7 +215,7 @@ export default function GrandsClients() {
           <table>
             <thead><tr><th>Client</th><th>Doit</th><th>À régler avant le</th><th>Accord</th><th></th></tr></thead>
             <tbody>
-              {liste.map((x) => (
+              {trouves(liste, cherche).map((x) => (
                 <tr key={x.id} style={{ opacity: x.portailActif ? 1 : 0.6 }}>
                   <td>
                     <strong>{x.nom}</strong><br />

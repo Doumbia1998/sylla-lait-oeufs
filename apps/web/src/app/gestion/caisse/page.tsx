@@ -8,9 +8,9 @@ import { fcfa } from '@/lib/format';
 import { useMiseAJourAuto } from '../Cloche';
 import { aujourdhui, BoutonsPdf, periodeRaccourci, Rapport, VueRapport } from '../rapports/VueRapport';
 import styles from '../rapports/rapports.module.css';
+import css from './caisse.module.css';
+import { Client, FicheClient, FicheFournisseur, Fournisseur, ListeComptes } from './Comptes';
 
-type Client = { id: number; nom: string; situation: { soldeFcfa: number } };
-type Fournisseur = { id: number; nom: string; actif: boolean; situation: { resteAPayerFcfa: number } };
 type Operation = 'client' | 'fournisseur' | 'depense';
 
 const OPERATIONS: { id: Operation; label: string; aide: string }[] = [
@@ -44,6 +44,7 @@ export default function Caisse() {
   const [qui, setQui] = useState('');
   const [f, setF] = useState(vide);
   const [envoi, setEnvoi] = useState(false);
+  const [version, setVersion] = useState(0);
 
   const charger = useCallback(() => {
     if (!admin) return;
@@ -65,6 +66,13 @@ export default function Caisse() {
     const [d, a] = periodeRaccourci(p);
     setDu(d);
     setAu(a);
+  }
+
+  function choisir(id: string) {
+    setQui(id);
+    setF({ ...vide, jour: f.jour, categorie: f.categorie });
+    setMessage(null);
+    setErreur(null);
   }
 
   function changerOperation(o: Operation) {
@@ -107,7 +115,7 @@ export default function Caisse() {
         setMessage(`Dépense de ${fcfa(montantFcfa)} (${(categories[f.categorie] ?? f.categorie).split(' (')[0]}) sortie de la caisse.`);
       }
       setF({ ...vide, jour: f.jour, categorie: f.categorie });
-      setQui('');
+      setVersion((v) => v + 1);
       charger();
       chargerComptes();
     } catch (e) {
@@ -147,26 +155,28 @@ export default function Caisse() {
           ))}
         </div>
 
-        {operation === 'client' && (
-          <label>Client
-            <select value={qui} onChange={(e) => setQui(e.target.value)} required>
-              <option value="">Choisir…</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>{c.nom}{c.situation.soldeFcfa > 0 ? ` · doit ${fcfa(c.situation.soldeFcfa)}` : ''}</option>
-              ))}
-            </select>
-          </label>
+        {operation === 'client' && !client && (
+          <ListeComptes
+            type="client"
+            lignes={clients.map((c) => ({ id: c.id, nom: c.nom, telephone: c.telephone, paye: c.situation.totalReglementsFcfa, reste: c.situation.soldeFcfa, retard: c.situation.enRetard }))}
+            onChoisir={(id) => choisir(String(id))}
+          />
         )}
-        {operation === 'fournisseur' && (
-          <label>Fournisseur
-            <select value={qui} onChange={(e) => setQui(e.target.value)} required>
-              <option value="">Choisir…</option>
-              {fournisseurs.map((x) => (
-                <option key={x.id} value={x.id}>{x.nom}{x.situation.resteAPayerFcfa > 0 ? ` · à payer ${fcfa(x.situation.resteAPayerFcfa)}` : ''}</option>
-              ))}
-            </select>
-          </label>
+        {operation === 'fournisseur' && !fournisseur && (
+          <ListeComptes
+            type="fournisseur"
+            lignes={fournisseurs.map((x) => ({ id: x.id, nom: x.nom, telephone: x.telephone, paye: x.situation.payeFcfa, reste: x.situation.resteAPayerFcfa }))}
+            onChoisir={(id) => choisir(String(id))}
+          />
         )}
+        {(client || fournisseur) && (
+          <div className={css.choisi}>
+            <h2>{operation === 'client' ? 'Client' : 'Fournisseur'} : {(client ?? fournisseur)!.nom}</h2>
+            <button type="button" className="bouton clair" onClick={() => choisir('')}>← Choisir un autre nom</button>
+          </div>
+        )}
+        {client && <FicheClient client={client} version={version} />}
+        {fournisseur && <FicheFournisseur fournisseur={fournisseur} version={version} />}
         {operation === 'depense' && (
           <label>Pour quoi
             <select value={f.categorie} onChange={(e) => setF({ ...f, categorie: e.target.value })}>
@@ -174,15 +184,18 @@ export default function Caisse() {
             </select>
           </label>
         )}
+        {(operation === 'depense' || client || fournisseur) && (<>
+        {client && <h3 style={{ margin: '6px 0 0' }}>Encaisser un paiement de {client.nom}</h3>}
+        {fournisseur && <h3 style={{ margin: '6px 0 0' }}>Payer {fournisseur.nom}</h3>}
         {client && client.situation.soldeFcfa > 0 && (
           <p className="doux" style={{ margin: 0 }}>
-            {client.nom} doit {fcfa(client.situation.soldeFcfa)}.{' '}
+            Il reste {fcfa(client.situation.soldeFcfa)} à payer.{' '}
             <button type="button" className="lien" onClick={() => setF({ ...f, montant: String(client.situation.soldeFcfa) })}>Tout encaisser</button>
           </p>
         )}
         {fournisseur && fournisseur.situation.resteAPayerFcfa > 0 && (
           <p className="doux" style={{ margin: 0 }}>
-            Reste à payer à {fournisseur.nom} : {fcfa(fournisseur.situation.resteAPayerFcfa)}.{' '}
+            Il reste {fcfa(fournisseur.situation.resteAPayerFcfa)} à payer.{' '}
             <button type="button" className="lien" onClick={() => setF({ ...f, montant: String(fournisseur.situation.resteAPayerFcfa) })}>Tout payer</button>
           </p>
         )}
@@ -219,6 +232,7 @@ export default function Caisse() {
             {envoi ? 'Enregistrement…' : operation === 'client' ? 'Encaisser' : operation === 'fournisseur' ? 'Payer le fournisseur' : 'Enregistrer la dépense'}
           </button>
         </div>
+        </>)}
         {message && <p role="status" style={{ margin: 0 }}>✓ {message}</p>}
         <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>
           L&apos;argent des livreurs entre dans la caisse quand vous touchez « Versement reçu » dans <Link href="/gestion/livreurs">Livreurs</Link>. Les commandes payées s&apos;enregistrent dans <Link href="/gestion/commandes">Commandes</Link>.
