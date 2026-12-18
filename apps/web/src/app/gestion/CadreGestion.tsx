@@ -12,6 +12,8 @@ const MENU = [
   { href: '/gestion', label: 'Tableau de bord' },
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/caisse', label: 'Caisse', admin: true },
+  { href: '/gestion/caisse?op=client', label: '⬇ Encaisser un client', admin: true, sous: true },
+  { href: '/gestion/caisse?op=fournisseur', label: '⬆ Payer un fournisseur', admin: true, sous: true },
   { href: '/gestion/rapports', label: 'Rapports (PDF)' },
   { href: '/gestion/livreurs', label: 'Livreurs' },
   { href: '/gestion/grands-clients', label: 'Grands clients' },
@@ -76,7 +78,7 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
         </div>
         <nav>
           {liens.map((m) => (
-            <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined}>
+            <Link key={m.href} href={m.href} aria-current={chemin === m.href ? 'page' : undefined} className={'sous' in m && m.sous ? styles.sousLien : undefined}>
               {m.label}
               {m.href === lienCompte && <PastilleMenu />}
             </Link>
