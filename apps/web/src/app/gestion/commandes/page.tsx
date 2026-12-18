@@ -5,6 +5,7 @@ import { apiGestion } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
 import { PAIEMENTS } from '@/lib/types';
 import { useCompteur, useMiseAJourAuto } from '../Cloche';
+import { BoutonSupprimer } from '../BoutonSupprimer';
 
 type Statut = 'a_preparer' | 'en_route' | 'livree' | 'annulee';
 type Commande = {
@@ -120,6 +121,7 @@ export default function Commandes() {
                         Par {c.modifieePar} à {heure(c.modifieeLe)}
                       </div>
                     )}
+                    <div style={{ marginTop: 6 }}><BoutonSupprimer type="commande" id={c.id} libelle={`la commande n° ${c.id} de ${c.client.nom}`} apres={charger} /></div>
                   </td>
                 </tr>
   );

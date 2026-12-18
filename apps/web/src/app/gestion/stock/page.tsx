@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 
@@ -141,7 +142,7 @@ export default function Stock() {
         <h2>Lots en stock</h2>
         {lots.length === 0 ? <p className="doux">Aucun lot en stock.</p> : (
           <table>
-            <thead><tr><th>Lot</th><th>Produit</th><th>Reste</th><th>Collecté</th><th>Expiration</th></tr></thead>
+            <thead><tr><th>Lot</th><th>Produit</th><th>Reste</th><th>Collecté</th><th>Expiration</th><th></th></tr></thead>
             <tbody>
               {lots.map(({ lot, produit }) => (
                 <tr key={lot.id}>
@@ -150,6 +151,7 @@ export default function Stock() {
                   <td>{lot.quantiteRestante} / {lot.quantiteInitiale}</td>
                   <td>{new Date(lot.collecteLe).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
                   <td>{etat(lot.expireLe)}</td>
+                  <td><BoutonSupprimer type="lot" id={lot.id} libelle={`le lot ${lot.code} (${produit.nom} ${produit.format})`} apres={charger} /></td>
                 </tr>
               ))}
             </tbody>

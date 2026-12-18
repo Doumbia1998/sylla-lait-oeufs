@@ -77,12 +77,12 @@ export function releve(
   reglements: (MouvementReglement & { libelle: string })[],
 ): LigneReleve[] {
   const lignes = [
-    ...commandes.map((c) => ({ date: c.date, ordre: 0, id: c.id, libelle: c.libelle, debitFcfa: c.totalFcfa, creditFcfa: 0 })),
-    ...reglements.map((r) => ({ date: r.date, ordre: 1, id: r.id, libelle: r.libelle, debitFcfa: 0, creditFcfa: r.montantFcfa })),
+    ...commandes.map((c) => ({ date: c.date, ordre: 0, id: c.id, type: 'commande' as const, libelle: c.libelle, debitFcfa: c.totalFcfa, creditFcfa: 0 })),
+    ...reglements.map((r) => ({ date: r.date, ordre: 1, id: r.id, type: 'reglement' as const, libelle: r.libelle, debitFcfa: 0, creditFcfa: r.montantFcfa })),
   ].sort((a, b) => a.date.localeCompare(b.date) || a.ordre - b.ordre || a.id - b.id);
   let solde = 0;
-  return lignes.map(({ date, libelle, debitFcfa, creditFcfa }) => {
+  return lignes.map(({ date, id, type, libelle, debitFcfa, creditFcfa }) => {
     solde += debitFcfa - creditFcfa;
-    return { date, libelle, debitFcfa, creditFcfa, soldeFcfa: solde };
+    return { date, id, type, libelle, debitFcfa, creditFcfa, soldeFcfa: solde };
   });
 }

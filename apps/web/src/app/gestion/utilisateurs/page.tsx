@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 
@@ -137,7 +138,8 @@ export default function Utilisateurs() {
                         onClick={() => modifier(c, { actif: !c.actif }, c.actif ? `${c.nom} ne peut plus se connecter.` : `${c.nom} peut de nouveau se connecter.`)}>
                         {c.actif ? 'Désactiver' : 'Réactiver'}
                       </button>
-                    )}
+                    )}{' '}
+                    {c.id !== moi?.id && <BoutonSupprimer type="utilisateur" id={c.id} libelle={`le compte ${c.identifiant} (${c.nom})`} apres={charger} />}
                   </td>
                 </tr>
               ))}

@@ -1,6 +1,7 @@
 'use client';
 
 import { useMiseAJourAuto } from '../Cloche';
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
@@ -19,6 +20,7 @@ type Ligne = {
   fraisGardesFcfa: number;
   verseFcfa: number;
   resteAVerserFcfa: number;
+  versements?: { id: number; montantFcfa: number; recuPar: string | null }[];
 };
 
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
@@ -124,7 +126,14 @@ export default function Livreurs() {
                   <td>{l.livrees} / {l.courses} livrées</td>
                   <td>{fcfa(l.aEncaisserFcfa)}{l.fraisGardesFcfa > 0 && <><br /><span className="doux">Frais gardés : {fcfa(l.fraisGardesFcfa)}</span></>}</td>
                   <td>{fcfa(l.encaisseFcfa)}</td>
-                  <td>{fcfa(l.verseFcfa)}</td>
+                  <td>
+                    {fcfa(l.verseFcfa)}
+                    {admin && (l.versements ?? []).map((v) => (
+                      <div key={v.id} className="doux" style={{ fontSize: '0.85em', marginTop: 4, display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                        {fcfa(v.montantFcfa)} <BoutonSupprimer type="versement" id={v.id} libelle={`le versement de ${fcfa(v.montantFcfa)} de ${l.nom}`} apres={charger} />
+                      </div>
+                    ))}
+                  </td>
                   <td><strong className={l.resteAVerserFcfa > 0 ? 'erreur' : ''}>{fcfa(l.resteAVerserFcfa)}</strong></td>
                   <td><button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => versement(l)}>Versement reçu</button></td>
                 </tr>
@@ -152,7 +161,8 @@ export default function Livreurs() {
                       }}>Frais</button>{' '}
                       <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => action(() => apiGestion(`/zones/${z.id}`, { method: 'PATCH', body: JSON.stringify({ actif: !z.actif }) }), z.actif ? `${z.nom} n'est plus livré.` : `${z.nom} est de nouveau livré.`)}>
                         {z.actif ? 'Retirer' : 'Remettre'}
-                      </button>
+                      </button>{' '}
+                      <BoutonSupprimer type="zone" id={z.id} libelle={`le quartier ${z.nom}`} apres={charger} />
                     </td>
                   )}
                 </tr>
@@ -210,7 +220,8 @@ export default function Livreurs() {
                           apiGestion<typeof libres>('/livreurs/comptes-libres').then(setLibres).catch(() => {});
                         }}>{l.identifiant ? 'Changer le compte' : 'Relier un compte'}</button>
                       )}
-                      <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => action(() => apiGestion(`/livreurs/${l.id}`, { method: 'PATCH', body: JSON.stringify({ actif: !l.actif }) }), l.actif ? `${l.nom} désactivé.` : `${l.nom} réactivé.`)}>{l.actif ? 'Désactiver' : 'Réactiver'}</button>
+                      <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => action(() => apiGestion(`/livreurs/${l.id}`, { method: 'PATCH', body: JSON.stringify({ actif: !l.actif }) }), l.actif ? `${l.nom} désactivé.` : `${l.nom} réactivé.`)}>{l.actif ? 'Désactiver' : 'Réactiver'}</button>{' '}
+                      <BoutonSupprimer type="livreur" id={l.id} libelle={`le livreur ${l.nom}`} apres={charger} />
                     </td>
                   )}
                 </tr>

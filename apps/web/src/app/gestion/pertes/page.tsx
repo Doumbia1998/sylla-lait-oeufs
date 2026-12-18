@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa } from '@/lib/format';
@@ -92,7 +93,7 @@ export default function Pertes() {
           <h2>Dernières pertes</h2>
           {liste.length === 0 ? <p className="doux">Aucune perte déclarée.</p> : (
             <table>
-              <thead><tr><th>Date</th><th>Produit</th><th>Qté</th><th>Raison</th><th>Coût</th></tr></thead>
+              <thead><tr><th>Date</th><th>Produit</th><th>Qté</th><th>Raison</th><th>Coût</th><th></th></tr></thead>
               <tbody>
                 {liste.map(({ perte, produit: p }) => (
                   <tr key={perte.id}>
@@ -101,6 +102,7 @@ export default function Pertes() {
                     <td>{perte.quantite}</td>
                     <td>{RAISONS.find((r) => r.id === perte.raison)?.label}</td>
                     <td>{fcfa(perte.coutFcfa)}</td>
+                    <td><BoutonSupprimer type="perte" id={perte.id} libelle={`cette perte (${perte.quantite} × ${p.nom})`} apres={charger} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { dateFr, ECHEANCES, Echeance, LigneReleve, MODES_REGLEMENT, Situation } from '@/lib/compte';
@@ -160,9 +161,10 @@ export default function GrandsClients() {
                     <br />{livraisonTexte(x)}
                   </td>
                   <td>
-                    <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>
+                    <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, margin: '0 6px 6px 0' }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>
                       {x.id === choisi ? 'Fermer' : 'Compte'}
                     </button>
+                    <BoutonSupprimer type="client" id={x.id} libelle={`le grand client ${x.nom}`} apres={() => { if (choisi === x.id) setChoisi(null); charger(); }} />
                   </td>
                 </tr>
               ))}
@@ -221,7 +223,7 @@ export default function GrandsClients() {
             <h2 style={{ marginTop: 0 }}>Relevé de compte</h2>
             {lignes.length === 0 ? <p className="doux">Aucune commande à crédit pour l&apos;instant.</p> : (
               <table>
-                <thead><tr><th>Date</th><th>Opération</th><th>Doit</th><th>Payé</th><th>Solde</th></tr></thead>
+                <thead><tr><th>Date</th><th>Opération</th><th>Doit</th><th>Payé</th><th>Solde</th>{admin && <th></th>}</tr></thead>
                 <tbody>
                   {lignes.map((l, i) => (
                     <tr key={i}>
@@ -230,6 +232,7 @@ export default function GrandsClients() {
                       <td>{l.debitFcfa ? fcfa(l.debitFcfa) : ''}</td>
                       <td>{l.creditFcfa ? fcfa(l.creditFcfa) : ''}</td>
                       <td><strong>{fcfa(l.soldeFcfa)}</strong></td>
+                      {admin && <td>{l.id && l.type && <BoutonSupprimer type={l.type} id={l.id} libelle={l.type === 'commande' ? `la commande n° ${l.id}` : `ce règlement de ${fcfa(l.creditFcfa)}`} apres={charger} />}</td>}
                     </tr>
                   ))}
                 </tbody>

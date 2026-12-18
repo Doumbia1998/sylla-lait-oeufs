@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 import { fcfa } from '@/lib/format';
@@ -137,6 +138,7 @@ export default function Produits() {
                   Visible sur le site
                 </label>
                 <button className="bouton" disabled={!modifie}>Enregistrer</button>
+                <BoutonSupprimer type="produit" id={p.id} libelle={`le produit ${p.nom} ${p.format}`} apres={charger} petit={false} />
               </div>
             </form>
           );

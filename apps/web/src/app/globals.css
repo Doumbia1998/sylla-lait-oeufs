@@ -140,3 +140,8 @@ select.a-choisir { border-color: #e53935; background: #fff5f5; font-weight: 600;
   tr.ligne-nouvelle { border-color: #f3b4b4 !important; box-shadow: inset 4px 0 0 #e53935 !important; }
   tr.ligne-nouvelle td:first-child { box-shadow: none; padding-left: 0; }
 }
+
+/* Bouton de suppression (administrateur) */
+.bouton-supprimer { background: #fff; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
+.bouton-supprimer:hover { background: #fef2f2; border-color: #f87171; }
+.bouton-supprimer:disabled { opacity: 0.6; cursor: wait; }
