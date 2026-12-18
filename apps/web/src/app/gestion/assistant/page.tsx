@@ -18,6 +18,11 @@ const SUGGESTIONS = [
   { court: 'Lait à écouler', question: 'Quel lait dépasse la date limite ?' },
   { court: 'Œufs cassés', question: 'Combien d’œufs cassés cette semaine ?' },
   { court: 'Pertes et marge', question: 'Mes pertes et ma marge ce mois-ci ?' },
+  { court: 'Impayés', question: 'Qui me doit encore de l’argent ?' },
+  { court: 'Règlements du jour', question: 'Combien d’argent j’ai reçu aujourd’hui ?' },
+  { court: 'Livreurs', question: 'Combien les livreurs ont encaissé et versé aujourd’hui ?' },
+  { court: 'Fournisseurs', question: 'Combien je dois aux fournisseurs ?' },
+  { court: 'Meilleurs clients', question: 'Quels sont mes meilleurs clients ce mois-ci ?' },
 ];
 
 // Reconnaissance vocale du navigateur (Chrome, Android…). Types minimaux.

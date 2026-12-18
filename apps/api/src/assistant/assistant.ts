@@ -10,6 +10,9 @@ import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
 import { commandes, lignesCommande, pertes, produits } from '../db/schema';
 import { TableauDeBordService } from '../tableau-de-bord/tableau-de-bord';
+import { RapportsService } from '../rapports/rapports';
+import { Rapport } from '../rapports/document';
+import { FournisseursService } from '../fournisseurs/fournisseurs';
 import { jourEffectifEntre } from '../commandes/jour-effectif';
 
 const questionSchema = z.object({ question: z.string().trim().min(1).max(500) });
@@ -20,10 +23,51 @@ const fcfa = (n: number) => `${n.toLocaleString('fr-FR').replace(/\u202f|\u00a0/
 export type Donnees = Awaited<ReturnType<AssistantService['donnees']>>;
 
 const CONSIGNES = `Tu es l'assistant de gestion de Sylla Ferme (lait frais, fenê et œufs, à Bamako).
-Tu réponds à l'administrateur, en français simple, en 1 à 4 phrases courtes, comme dans une messagerie.
-Tes réponses peuvent être lues à voix haute : pas de tableaux, pas de markdown, écris les montants en FCFA.
-Tu t'appuies uniquement sur les chiffres fournis. Si un chiffre manque, dis-le simplement.
-Tu peux donner un conseil court et concret (promotion, vente aux boutiques, vérifier une tournée).`;
+Tu réponds à l'équipe de la ferme, en 1 à 5 phrases courtes, comme dans une messagerie.
+Réponds dans la langue de la question : en français simple, ou en bamanankan (bambara) si la question est en bamanankan. En bamanankan, garde les chiffres et les noms des produits comme ils sont, et écris les montants en FCFA.
+Tes réponses peuvent être lues à voix haute : pas de tableaux, pas de markdown.
+Tu as des outils pour lire tout le logiciel : ventes, règlements, impayés par client, livreurs (encaissé, versé, frais), marges, clients, fournisseurs. Utilise-les dès que la question en a besoin, avec les bonnes dates (aujourd'hui = la date donnée).
+Tu t'appuies uniquement sur ces chiffres. Si un chiffre manque, dis-le simplement. Tu peux donner un conseil court et concret.`;
+
+/** Outils que Claude peut appeler pour lire les données de l'application. */
+const OUTILS = [
+  {
+    name: 'rapport',
+    description:
+      "Lit un rapport du logiciel sur une période. ventes : ventes par jour et par produit. reglements : argent reçu (grands clients, payé d'avance, encaissé par les livreurs, versé en caisse). impayes : ce que chaque client doit encore. livreurs : courses, encaissé, versé, reste à verser, frais de livraison, détail des livraisons. marges : bénéfice par produit. clients : meilleurs clients, nouveaux, à relancer.",
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        type: { type: 'string', enum: ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients'] },
+        du: { type: 'string', description: 'Date de début AAAA-MM-JJ' },
+        au: { type: 'string', description: 'Date de fin AAAA-MM-JJ' },
+      },
+      required: ['type', 'du', 'au'],
+    },
+  },
+  {
+    name: 'fournisseurs',
+    description: 'Liste des fournisseurs de lait et d’œufs : livré, vendu, en stock, déjà payé et reste à payer à chacun.',
+    input_schema: { type: 'object' as const, properties: {} },
+  },
+];
+
+const sansAccents = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/** Résumé d'un rapport en une ou deux phrases (réponses intégrées). */
+export function rapportEnPhrase(r: Rapport, periode: string): string {
+  const val = (v: number, t: string) => (t === 'fcfa' ? fcfa(v) : t === 'pourcent' ? `${v} %` : v.toLocaleString('fr-FR'));
+  const chiffres = r.resume.map((x) => `${x.libelle.toLowerCase()} ${val(x.valeur, x.type)}`).join(', ');
+  // Les premières lignes d'un tableau par client, livreur ou fournisseur.
+  const s = r.sections.find((x) => x.lignes.length && x.colonnes[0]?.type === 'texte');
+  let detail = '';
+  if (s) {
+    const iMontant = s.colonnes.map((c) => c.type).lastIndexOf('fcfa');
+    const premiers = s.lignes.slice(0, 3).map((l) => (iMontant > 0 ? `${l[0]} (${fcfa(Number(l[iMontant]) || 0)})` : String(l[0])));
+    detail = ` ${s.titre} : ${premiers.join(', ')}${s.lignes.length > 3 ? '…' : '.'}`;
+  }
+  return `${r.titre.replace('Rapport des ', '').replace(/^./, (c) => c.toUpperCase())} ${periode} : ${chiffres}.${detail}`;
+}
 
 /**
  * Réponses intégrées, utilisées quand aucune clé Claude n'est configurée
@@ -58,7 +102,7 @@ export function reponseIntegree(question: string, d: Donnees): string {
     const detail = d.venduAujourdhui.map((v) => `${v.quantite} × ${v.produit}`).join(', ');
     return `Aujourd’hui : ${fcfa(d.ventesDuJourFcfa)} de ventes, ${d.commandesDuJour} commande${d.commandesDuJour > 1 ? 's' : ''}.${detail ? ` Détail : ${detail}.` : ''}`;
   }
-  return 'Je peux vous répondre sur les ventes du jour, le lait à écouler, les œufs cassés, les pertes et la marge du mois. Posez votre question avec un de ces mots.';
+  return 'Je peux vous répondre sur les ventes, les règlements, les impayés, les livreurs, les clients, les fournisseurs, le lait à écouler, les œufs cassés, les pertes et la marge. Ajoutez « hier », « semaine », « mois » ou « année » pour changer la période.';
 }
 
 @Injectable()
@@ -70,6 +114,8 @@ export class AssistantService {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(TableauDeBordService) private readonly tableau: TableauDeBordService,
+    @Inject(RapportsService) private readonly rapports: RapportsService,
+    @Inject(FournisseursService) private readonly fournisseurs: FournisseursService,
   ) {
     this.claude = config.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: config.ANTHROPIC_API_KEY }) : null;
   }
@@ -111,37 +157,101 @@ export class AssistantService {
     };
   }
 
+  /** Exécute un outil demandé par Claude. Les tableaux longs sont coupés pour rester légers. */
+  private async outil(nom: string, entree: Record<string, unknown>) {
+    if (nom === 'fournisseurs') {
+      return (await this.fournisseurs.lister()).map((f) => ({ nom: f.nom, actif: f.actif, localite: f.localite, ...f.situation }));
+    }
+    if (nom === 'rapport') {
+      const r = await this.rapports.rapport(String(entree.type), String(entree.du ?? ''), String(entree.au ?? ''));
+      return { ...r, sections: r.sections.map((s) => ({ ...s, lignes: s.lignes.slice(0, 60), lignesEnTout: s.lignes.length })) };
+    }
+    throw new Error(`Outil inconnu : ${nom}`);
+  }
+
+  /** Réponses intégrées étendues (sans clé Claude) : impayés, règlements, livreurs, fournisseurs, clients. */
+  async reponseSansClaude(question: string, d: Donnees): Promise<string> {
+    const q = sansAccents(question);
+    const j = d.jour;
+    const decaler = (n: number) => {
+      const x = new Date(`${j}T12:00:00Z`);
+      x.setUTCDate(x.getUTCDate() + n);
+      return x.toISOString().slice(0, 10);
+    };
+    let periode = { du: j, au: j, texte: "aujourd'hui" };
+    if (/\bhier\b|kunun/.test(q)) periode = { du: decaler(-1), au: decaler(-1), texte: 'hier' };
+    else if (/semaine|7 jours|dogokun/.test(q)) periode = { du: decaler(-6), au: j, texte: 'sur les 7 derniers jours' };
+    else if (/\bmois\b|kalo/.test(q)) periode = { du: `${j.slice(0, 7)}-01`, au: j, texte: 'ce mois-ci' };
+    else if (/annee|\ban\b|\bsan\b/.test(q)) periode = { du: `${j.slice(0, 4)}-01-01`, au: j, texte: 'cette année' };
+
+    const lire = async (type: string, p = periode) => rapportEnPhrase(await this.rapports.rapport(type, p.du, p.au), p.texte);
+    if (/impaye|dette|doit|doivent|credit|juru/.test(q)) return lire('impayes', periode.du === j ? { du: '2000-01-01', au: j, texte: 'à ce jour' } : periode);
+    if (/fournisseur|eleveur|sɔrɔbaga/.test(q)) {
+      const l = await this.fournisseurs.lister();
+      if (!l.length) return 'Aucun fournisseur enregistré.';
+      const total = l.reduce((s, f) => s + Math.max(0, f.situation.resteAPayerFcfa), 0);
+      const top = l.filter((f) => f.situation.resteAPayerFcfa > 0).sort((a, b) => b.situation.resteAPayerFcfa - a.situation.resteAPayerFcfa).slice(0, 3);
+      return `Vous devez ${fcfa(total)} aux fournisseurs.${top.length ? ` ${top.map((f) => `${f.nom} : ${fcfa(f.situation.resteAPayerFcfa)}`).join(', ')}.` : ''}`;
+    }
+    if (/livreur|tricycle|moto|verse|versement|course/.test(q)) return lire('livreurs');
+    if (/reglement|encaiss|caisse|argent|recu|sara\b|wari/.test(q)) return lire('reglements');
+    if (/client|relanc|meilleur|nouveau/.test(q)) return lire('clients', periode.du === j ? { du: `${j.slice(0, 7)}-01`, au: j, texte: 'ce mois-ci' } : periode);
+    if (periode.du !== j && /vend|vente|feere|commande/.test(q)) return lire('ventes');
+    if (/feere|nono|nɔnɔ/.test(q)) return reponseIntegree('ventes du jour', d);
+    return reponseIntegree(question, d);
+  }
+
   async repondre(question: string): Promise<{ reponse: string; source: 'claude' | 'integree' }> {
     const d = await this.donnees();
-    if (!this.claude) return { reponse: reponseIntegree(question, d), source: 'integree' };
+    if (!this.claude) return { reponse: await this.reponseSansClaude(question, d), source: 'integree' };
 
     try {
-      const r = await this.claude.beta.messages.create({
-        model: this.config.ASSISTANT_MODELE,
-        max_tokens: 2000,
-        output_config: { effort: 'low' },
-        betas: ['server-side-fallback-2026-07-01'],
-        fallbacks: 'default',
-        system: CONSIGNES,
-        messages: [
-          {
-            role: 'user',
-            content: `Chiffres du logiciel (JSON, montants en FCFA) :\n${JSON.stringify(d)}\n\nQuestion : ${question}`,
-          },
-        ],
-      });
-      if (r.stop_reason === 'refusal') throw new Error('refus');
-      const texte = r.content
-        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
-        .map((b) => b.text)
-        .join('\n')
-        .trim();
-      if (!texte) throw new Error('réponse vide');
-      return { reponse: texte, source: 'claude' };
+      const messages: Anthropic.Beta.BetaMessageParam[] = [
+        {
+          role: 'user',
+          content: `Aujourd'hui : ${d.jour}.\nRésumé du logiciel (JSON, montants en FCFA) :\n${JSON.stringify(d)}\n\nQuestion : ${question}`,
+        },
+      ];
+      for (let tour = 0; tour < 6; tour++) {
+        const r = await this.claude.beta.messages.create({
+          model: this.config.ASSISTANT_MODELE,
+          max_tokens: 4000,
+          output_config: { effort: 'low' },
+          betas: ['server-side-fallback-2026-07-01'],
+          fallbacks: 'default',
+          system: CONSIGNES,
+          tools: OUTILS,
+          messages,
+        });
+        if (r.stop_reason === 'refusal') throw new Error('refus');
+        if (r.stop_reason === 'tool_use') {
+          messages.push({ role: 'assistant', content: r.content as Anthropic.Beta.BetaContentBlockParam[] });
+          const appels = r.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
+          const resultats = await Promise.all(
+            appels.map(async (a): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+              try {
+                return { type: 'tool_result', tool_use_id: a.id, content: JSON.stringify(await this.outil(a.name, (a.input ?? {}) as Record<string, unknown>)) };
+              } catch (e) {
+                return { type: 'tool_result', tool_use_id: a.id, content: `Erreur : ${e instanceof Error ? e.message : e}`, is_error: true };
+              }
+            }),
+          );
+          messages.push({ role: 'user', content: resultats });
+          continue;
+        }
+        const texte = r.content
+          .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
+          .map((b) => b.text)
+          .join('\n')
+          .trim();
+        if (!texte) throw new Error('réponse vide');
+        return { reponse: texte, source: 'claude' };
+      }
+      throw new Error('trop d’étapes');
     } catch (e) {
-      // Si Claude ne répond pas, l'administrateur a quand même une réponse.
+      // Si Claude ne répond pas, l'équipe a quand même une réponse.
       this.log.warn(`Claude indisponible, réponse intégrée : ${e instanceof Error ? e.message : e}`);
-      return { reponse: reponseIntegree(question, d), source: 'integree' };
+      return { reponse: await this.reponseSansClaude(question, d), source: 'integree' };
     }
   }
 }
