@@ -1,5 +1,5 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Inject, Injectable, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
-import { and, asc, eq, gte, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, lt, lte, ne, sql } from 'drizzle-orm';
 import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
@@ -12,6 +12,7 @@ import { CATEGORIES_DEPENSES } from '../depenses/depenses';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
+import { disponibilites } from '../stock/disponibilite';
 import { rapportEnPdf } from './pdf';
 
 const MODES: Record<string, string> = {
@@ -23,7 +24,9 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses'] as const;
+const TYPES = ['ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock'] as const;
+/** Un impayé est « en retard » après ce nombre de jours. */
+export const JOURS_RETARD = 7;
 type TypeRapport = (typeof TYPES)[number];
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -76,6 +79,8 @@ export class RapportsService {
         return this.clientsPotentiels(p.du, p.au);
       case 'depenses':
         return this.depenses(p.du, p.au);
+      case 'stock':
+        return this.stock(p.du, p.au);
     }
   }
 
@@ -346,6 +351,7 @@ export class RapportsService {
     for (const i of periode) parClient.set(i.clientId, [...(parClient.get(i.clientId) ?? []), i]);
     const clientsTries = [...parClient.values()].sort((a, b) => somme(b, (x) => x.montantFcfa) - somme(a, (x) => x.montantFcfa));
     const totalPeriode = somme(periode, (x) => x.montantFcfa);
+    const retard = await this.impayesEnRetard(tous);
     return {
       titre: 'Rapport des impayés',
       du,
@@ -357,8 +363,22 @@ export class RapportsService {
         { libelle: "Impayé de l'année", valeur: t.annee, type: 'fcfa' },
         { libelle: 'Impayé sur la période choisie', valeur: totalPeriode, type: 'fcfa', accent: 'rouge' },
         { libelle: 'Clients concernés', valeur: parClient.size, type: 'nombre' },
+        { libelle: `En retard (plus de ${JOURS_RETARD} jours)`, valeur: retard.totalFcfa, type: 'fcfa', accent: 'rouge' },
       ],
       sections: [
+        {
+          titre: `Impayés en retard (plus de ${JOURS_RETARD} jours, à ce jour)`,
+          colonnes: [
+            { titre: 'Client', type: 'texte' },
+            { titre: 'Téléphone', type: 'texte' },
+            { titre: 'Depuis le', type: 'date' },
+            { titre: 'Jours de retard', type: 'nombre' },
+            { titre: 'En retard', type: 'fcfa' },
+          ],
+          lignes: retard.clients.map((c) => [c.client, c.telephone, c.depuis, c.jours, c.montantFcfa]),
+          total: ['Total', '', '', '', retard.totalFcfa],
+          vide: 'Aucun impayé en retard. Bravo !',
+        },
         {
           titre: 'Impayés par client (période choisie)',
           colonnes: [
@@ -387,6 +407,159 @@ export class RapportsService {
         },
       ],
       note: "Les règlements des grands clients paient d'abord leurs commandes les plus anciennes.",
+    };
+  }
+
+  /** Impayés de plus de JOURS_RETARD jours, par client, le plus gros d'abord. */
+  async impayesEnRetard(tous?: Awaited<ReturnType<RapportsService['tousLesImpayes']>>) {
+    const jour = this.aujourdhui();
+    const limite = decalerJour(jour, -JOURS_RETARD);
+    const vieux = (tous ?? (await this.tousLesImpayes())).filter((i) => i.date < limite);
+    const parClient = new Map<number, { client: string; telephone: string; depuis: string; montantFcfa: number }>();
+    for (const i of vieux) {
+      const c = parClient.get(i.clientId) ?? { client: i.client, telephone: i.telephone, depuis: i.date, montantFcfa: 0 };
+      c.montantFcfa += i.montantFcfa;
+      if (i.date < c.depuis) c.depuis = i.date;
+      parClient.set(i.clientId, c);
+    }
+    const clients = [...parClient.values()]
+      .map((c) => ({ ...c, jours: Math.round((Date.parse(jour) - Date.parse(c.depuis)) / 86400_000) }))
+      .sort((a, b) => b.montantFcfa - a.montantFcfa);
+    return { totalFcfa: somme(clients, (c) => c.montantFcfa), clients };
+  }
+
+  /** Stock restant par produit, maintenant (lots non expirés moins ce qui est commandé et pas encore livré). */
+  async stockActuel() {
+    const maintenant = new Date();
+    const prods = await this.db.select().from(produits).orderBy(asc(produits.categorie), asc(produits.id));
+    const enStock = await this.db
+      .select({ produitId: lots.produitId, q: sql<number>`sum(${lots.quantiteRestante})::int` })
+      .from(lots)
+      .where(and(gt(lots.quantiteRestante, 0), gt(lots.expireLe, maintenant)))
+      .groupBy(lots.produitId);
+    const dispo = await disponibilites(this.db);
+    const stockDe = new Map(enStock.map((x) => [x.produitId, x.q]));
+    const lignes = prods
+      .filter((p) => p.actif || (stockDe.get(p.id) ?? 0) > 0)
+      .map((p) => {
+        const stock = stockDe.get(p.id) ?? 0;
+        const disponible = dispo.get(p.id) ?? 0;
+        return {
+          produitId: p.id,
+          produit: `${p.nom} ${p.format}`,
+          stock,
+          reserve: Math.max(0, stock - disponible),
+          disponible,
+          seuil: p.seuilAlerte,
+          valeurFcfa: disponible * (p.prixFcfa ?? 0),
+          etat: disponible === 0 ? 'Épuisé' : p.seuilAlerte > 0 && disponible <= p.seuilAlerte ? 'Bas' : 'OK',
+        };
+      });
+    const dans24h = new Date(maintenant.getTime() + 24 * 3600_000);
+    const lotsBientot = await this.db
+      .select({ code: lots.code, quantite: lots.quantiteRestante, expireLe: lots.expireLe, produit: sql<string>`${produits.nom} || ' ' || ${produits.format}` })
+      .from(lots)
+      .innerJoin(produits, eq(produits.id, lots.produitId))
+      .where(and(gt(lots.quantiteRestante, 0), gt(lots.expireLe, maintenant), lte(lots.expireLe, dans24h)))
+      .orderBy(asc(lots.expireLe));
+    const lotsExpires = await this.db
+      .select({ code: lots.code, quantite: lots.quantiteRestante, expireLe: lots.expireLe, produit: sql<string>`${produits.nom} || ' ' || ${produits.format}` })
+      .from(lots)
+      .innerJoin(produits, eq(produits.id, lots.produitId))
+      .where(and(gt(lots.quantiteRestante, 0), lte(lots.expireLe, maintenant)))
+      .orderBy(asc(lots.expireLe));
+    return { lignes, lotsBientot, lotsExpires };
+  }
+
+  async stock(du: string, au: string): Promise<Rapport> {
+    const tz = this.tz;
+    const { lignes, lotsBientot, lotsExpires } = await this.stockActuel();
+    const heure = (d: Date) =>
+      new Intl.DateTimeFormat('fr-FR', { timeZone: tz, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(d);
+    // Mouvements de la période : entrées (collectes), ventes, pertes.
+    const [debut, fin] = [new Date(`${du}T00:00:00Z`), new Date(`${decalerJour(au, 1)}T00:00:00Z`)];
+    const decal = (d: Date) => new Date(d.getTime() - decalageMs(tz, d));
+    const entrees = await this.db
+      .select({ produitId: lots.produitId, q: sql<number>`sum(${lots.quantiteInitiale})::int` })
+      .from(lots)
+      .where(and(gte(lots.collecteLe, decal(debut)), lt(lots.collecteLe, decal(fin))))
+      .groupBy(lots.produitId);
+    const vendus = await this.db
+      .select({ produitId: lignesCommande.produitId, q: sql<number>`sum(${lignesCommande.quantite})::int` })
+      .from(lignesCommande)
+      .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
+      .where(and(eq(commandes.statut, 'livree'), jourEffectifEntre(tz, du, au)))
+      .groupBy(lignesCommande.produitId);
+    const perdus = await this.db
+      .select({ produitId: pertes.produitId, q: sql<number>`sum(${pertes.quantite})::int` })
+      .from(pertes)
+      .where(and(gte(pertes.creeLe, decal(debut)), lt(pertes.creeLe, decal(fin))))
+      .groupBy(pertes.produitId);
+    const m = (l: { produitId: number; q: number }[]) => new Map(l.map((x) => [x.produitId, x.q]));
+    const [mE, mV, mP] = [m(entrees), m(vendus), m(perdus)];
+    const valeur = somme(lignes, (l) => l.valeurFcfa);
+    return {
+      titre: 'Rapport du stock',
+      du,
+      au,
+      resume: [
+        { libelle: 'Valeur du stock disponible', valeur, type: 'fcfa', accent: 'vert' },
+        { libelle: 'Unités disponibles', valeur: somme(lignes, (l) => l.disponible), type: 'nombre' },
+        { libelle: 'Produits épuisés', valeur: lignes.filter((l) => l.etat === 'Épuisé').length, type: 'nombre', accent: 'rouge' },
+        { libelle: 'Produits sous le seuil', valeur: lignes.filter((l) => l.etat === 'Bas').length, type: 'nombre' },
+        { libelle: 'Lots qui expirent dans 24 h', valeur: lotsBientot.length, type: 'nombre' },
+        { libelle: 'Lots expirés à retirer', valeur: lotsExpires.length, type: 'nombre', accent: 'rouge' },
+      ],
+      sections: [
+        {
+          titre: 'Stock restant maintenant',
+          colonnes: [
+            { titre: 'Produit', type: 'texte' },
+            { titre: 'En stock', type: 'nombre' },
+            { titre: 'Déjà commandé', type: 'nombre' },
+            { titre: 'Disponible', type: 'nombre' },
+            { titre: 'État', type: 'texte' },
+            { titre: 'Valeur', type: 'fcfa' },
+          ],
+          lignes: lignes.map((l) => [l.produit, l.stock, l.reserve, l.disponible, l.etat, l.valeurFcfa]),
+          total: ['Total', somme(lignes, (l) => l.stock), somme(lignes, (l) => l.reserve), somme(lignes, (l) => l.disponible), '', valeur],
+          vide: 'Aucun produit.',
+        },
+        {
+          titre: 'Lots qui expirent dans les 24 heures',
+          colonnes: [
+            { titre: 'Lot', type: 'texte' },
+            { titre: 'Produit', type: 'texte' },
+            { titre: 'Reste', type: 'nombre' },
+            { titre: 'Expire le', type: 'texte' },
+          ],
+          lignes: lotsBientot.map((l) => [l.code, l.produit, l.quantite, heure(l.expireLe)]),
+          vide: 'Aucun lot n’expire dans les 24 heures.',
+        },
+        {
+          titre: 'Lots expirés encore en stock (à retirer)',
+          colonnes: [
+            { titre: 'Lot', type: 'texte' },
+            { titre: 'Produit', type: 'texte' },
+            { titre: 'Reste', type: 'nombre' },
+            { titre: 'Expiré le', type: 'texte' },
+          ],
+          lignes: lotsExpires.map((l) => [l.code, l.produit, l.quantite, heure(l.expireLe)]),
+          vide: 'Aucun lot expiré en stock.',
+        },
+        {
+          titre: 'Mouvements sur la période',
+          colonnes: [
+            { titre: 'Produit', type: 'texte' },
+            { titre: 'Entré (collectes)', type: 'nombre' },
+            { titre: 'Vendu (livré)', type: 'nombre' },
+            { titre: 'Pertes', type: 'nombre' },
+          ],
+          lignes: lignes.map((l) => [l.produit, mE.get(l.produitId) ?? 0, mV.get(l.produitId) ?? 0, mP.get(l.produitId) ?? 0]),
+          vide: 'Aucun mouvement.',
+        },
+      ],
+      note: 'Le stock restant est celui de maintenant, quelle que soit la période. « Déjà commandé » : commandes à préparer ou en route. Les pertes des œufs sont comptées en pièces.',
     };
   }
 
@@ -830,4 +1003,21 @@ export class MonRapportController {
     res.setHeader('Content-Disposition', `attachment; filename="sylla-ferme_mon-rapport_${r.du}${r.au !== r.du ? `_au_${r.au}` : ''}.pdf"`);
     res.end(pdf);
   }
+}
+
+/** Date AAAA-MM-JJ décalée de n jours. */
+export function decalerJour(jour: string, n: number) {
+  const d = new Date(`${jour}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Décalage du fuseau par rapport à UTC, en millisecondes (0 à Bamako). */
+function decalageMs(tz: string, d: Date) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      .formatToParts(d)
+      .map((x) => [x.type, x.value]),
+  );
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(d.getTime() / 1000) * 1000;
 }

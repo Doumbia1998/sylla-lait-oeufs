@@ -1,7 +1,7 @@
 import { DynamicModule, Module, OnApplicationShutdown, Inject } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
-import { AssistantController, AssistantService } from './assistant/assistant';
+import { AssistantController, AssistantService, ResumeMatinService } from './assistant/assistant';
 import { AdminGuard, AuthController, ConnecteGuard, EquipeGuard, MoiController } from './auth/auth';
 import { ClientGuard, GrandsClientsController, GrandsClientsService, PortailController } from './grands-clients/grands-clients';
 import { FournisseurGuard, FournisseursController, FournisseursService, PortailFournisseurController } from './fournisseurs/fournisseurs';
@@ -77,6 +77,7 @@ export class AppModule implements OnApplicationShutdown {
         PertesService,
         TableauDeBordService,
         AssistantService,
+        ResumeMatinService,
       ],
     };
   }

@@ -1,21 +1,56 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { apiGestion } from '@/lib/api-gestion';
+import { apiGestion, jeton } from '@/lib/api-gestion';
+import { ApercuPdf } from '@/components/ApercuPdf';
 import styles from './assistant.module.css';
 
-type Mode = 'vocal' | 'ecrit' | 'les-deux';
-type Message = { id: number; de: 'moi' | 'assistant'; texte: string; vocal: boolean };
+type Mode = 'vocal' | 'ecrit' | 'les-deux' | 'pdf';
+type RapportLie = { type: string; du: string; au: string };
+type Reponse = { reponse: string; rapport?: RapportLie };
+type Message = { id: number; de: 'moi' | 'assistant'; texte: string; vocal: boolean; rapport?: RapportLie };
 
 const MODES: { id: Mode; label: string }[] = [
+  { id: 'ecrit', label: 'Texte' },
   { id: 'vocal', label: 'Vocal' },
-  { id: 'ecrit', label: 'Écrit' },
   { id: 'les-deux', label: 'Les deux' },
+  { id: 'pdf', label: 'PDF' },
+];
+
+const NOMS_RAPPORTS: Record<string, string> = {
+  ventes: 'des ventes',
+  reglements: 'des règlements',
+  impayes: 'des impayés',
+  livreurs: 'des livreurs',
+  marges: 'des marges',
+  clients: 'des clients',
+  depenses: 'des dépenses',
+  stock: 'du stock',
+};
+
+const dateFr = (j: string) => j.split('-').reverse().join('/');
+const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
+const decaler = (j: string, n: number) => {
+  const d = new Date(`${j}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+type Choix = 'auto' | 'jour' | 'hier' | 'semaine' | 'mois' | 'autre';
+const PERIODES: { id: Choix; label: string }[] = [
+  { id: 'auto', label: 'Selon la question' },
+  { id: 'jour', label: 'Aujourd’hui' },
+  { id: 'hier', label: 'Hier' },
+  { id: 'semaine', label: '7 jours' },
+  { id: 'mois', label: 'Ce mois' },
+  { id: 'autre', label: 'Choisir les dates' },
 ];
 
 const SUGGESTIONS = [
+  { court: '☀️ Résumé du matin', question: 'Résumé du matin' },
+  { court: 'Stock restant', question: 'Quel est le stock restant par produit ?' },
+  { court: 'Impayés en retard', question: 'Quels impayés sont en retard ?' },
   { court: 'Ventes du jour', question: 'Combien a été vendu aujourd’hui ?' },
-  { court: 'Lait à écouler', question: 'Quel lait dépasse la date limite ?' },
   { court: 'Œufs cassés', question: 'Combien d’œufs cassés cette semaine ?' },
   { court: 'Pertes et marge', question: 'Mes pertes et ma marge ce mois-ci ?' },
   { court: 'Impayés', question: 'Qui me doit encore de l’argent ?' },
@@ -79,6 +114,86 @@ export default function Assistant() {
   const fin = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const [choix, setChoix] = useState<Choix>('auto');
+  const [du, setDu] = useState(aujourdhui);
+  const [au, setAu] = useState(aujourdhui);
+  const [apercu, setApercu] = useState<{ blob: Blob; rapport: RapportLie } | null>(null);
+  const [pdfEnCours, setPdfEnCours] = useState<number | null>(null);
+  const [copie, setCopie] = useState<number | null>(null);
+
+  /** Dates envoyées avec la question (rien = l'assistant lit la période dans la question). */
+  function periode(): { du?: string; au?: string } {
+    const j = aujourdhui();
+    if (choix === 'jour') return { du: j, au: j };
+    if (choix === 'hier') return { du: decaler(j, -1), au: decaler(j, -1) };
+    if (choix === 'semaine') return { du: decaler(j, -6), au: j };
+    if (choix === 'mois') return { du: `${j.slice(0, 7)}-01`, au: j };
+    if (choix === 'autre') return du <= au ? { du, au } : { du: au, au: du };
+    return {};
+  }
+
+  const nomPdf = (r: RapportLie) => `sylla-ferme_${r.type}_${r.du}${r.au !== r.du ? `_au_${r.au}` : ''}.pdf`;
+
+  async function ouvrirPdf(r: RapportLie, id: number) {
+    setPdfEnCours(id);
+    setErreur(null);
+    try {
+      const res = await fetch(`/api/rapports/${r.type}/pdf?du=${r.du}&au=${r.au}`, { headers: { authorization: `Bearer ${jeton() ?? ''}` } });
+      if (!res.ok) throw new Error('Le PDF n’a pas pu être préparé. Réessayez.');
+      setApercu({ blob: await res.blob(), rapport: r });
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Erreur');
+    } finally {
+      setPdfEnCours(null);
+    }
+  }
+
+  function enregistrer(blob: Blob, nom: string) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = nom;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  }
+
+  async function partager(blob: Blob, nom: string) {
+    const fichier = new File([blob], nom, { type: 'application/pdf' });
+    if (navigator.canShare?.({ files: [fichier] })) await navigator.share({ files: [fichier], title: 'Rapport Sylla Ferme' });
+    else enregistrer(blob, nom);
+  }
+
+  async function copier(texte: string, id: number) {
+    try {
+      await navigator.clipboard.writeText(texte);
+      setCopie(id);
+      setTimeout(() => setCopie(null), 1500);
+    } catch {
+      /* presse-papiers indisponible */
+    }
+  }
+
+  function recevoir(r: Reponse) {
+    const m = modeRef.current;
+    const avecVoix = m === 'vocal' || m === 'les-deux';
+    const id = Date.now() + 1;
+    setMessages((l) => [...l, { id, de: 'assistant', texte: r.reponse, vocal: avecVoix, rapport: r.rapport }]);
+    if (avecVoix) lire(r.reponse);
+    if (m === 'pdf' && r.rapport) void ouvrirPdf(r.rapport, id);
+  }
+
+  // Ouvert depuis la notification du matin : on affiche le résumé tout de suite.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('resume') !== '1') return;
+    setAttente(true);
+    apiGestion<Reponse>('/assistant/resume')
+      .then(recevoir)
+      .catch((e) => setErreur(e instanceof Error ? e.message : 'Erreur'))
+      .finally(() => setAttente(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     fin.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
@@ -91,10 +206,8 @@ export default function Assistant() {
     setSaisie('');
     setAttente(true);
     try {
-      const r = await apiGestion<{ reponse: string }>('/assistant', { method: 'POST', body: JSON.stringify({ question }) });
-      const avecVoix = modeRef.current !== 'ecrit';
-      setMessages((m) => [...m, { id: Date.now() + 1, de: 'assistant', texte: r.reponse, vocal: avecVoix }]);
-      if (avecVoix) lire(r.reponse);
+      const r = await apiGestion<Reponse>('/assistant', { method: 'POST', body: JSON.stringify({ question, ...periode() }) });
+      recevoir(r);
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     } finally {
@@ -132,7 +245,7 @@ export default function Assistant() {
       <header className={styles.entete}>
         <div>
           <h1>Assistant</h1>
-          <p className="doux">Posez vos questions sur les ventes, le stock, les pertes et les marges, à l’écrit ou à la voix.</p>
+          <p className="doux">Posez vos questions sur les ventes, le stock, les impayés, les dépenses… La réponse peut être en texte, en vocal ou en PDF.</p>
         </div>
         <div className={styles.modes} role="group" aria-label="Type de réponse">
           <span className="doux">Réponse :</span>
@@ -143,6 +256,25 @@ export default function Assistant() {
           ))}
         </div>
       </header>
+
+      <div className={styles.periode} role="group" aria-label="Période">
+        <span className="doux">Période :</span>
+        {PERIODES.map((p) => (
+          <button key={p.id} type="button" aria-pressed={choix === p.id} onClick={() => setChoix(p.id)}>
+            {p.label}
+          </button>
+        ))}
+        {choix === 'autre' && (
+          <span className={styles.dates}>
+            <label>
+              Du <input type="date" value={du} max={aujourdhui()} onChange={(e) => setDu(e.target.value)} />
+            </label>
+            <label>
+              au <input type="date" value={au} max={aujourdhui()} onChange={(e) => setAu(e.target.value)} />
+            </label>
+          </span>
+        )}
+      </div>
 
       <div className={styles.fil} aria-live="polite">
         {messages.length === 0 && (
@@ -155,6 +287,23 @@ export default function Assistant() {
             <div key={m.id} className={`${styles.bulle} ${assistant ? styles.gauche : styles.droite}`}>
               {m.vocal && <Vocal texte={m.texte} assistant={assistant} />}
               {montrerTexte && <p className={m.vocal ? styles.transcription : undefined}>{m.vocal && !assistant ? `« ${m.texte} »` : m.texte}</p>}
+              {assistant && (
+                <div className={styles.actions}>
+                  {m.rapport && (
+                    <button type="button" onClick={() => ouvrirPdf(m.rapport!, m.id)} disabled={pdfEnCours === m.id}>
+                      {pdfEnCours === m.id ? 'Préparation…' : `📄 Rapport ${NOMS_RAPPORTS[m.rapport.type] ?? ''} en PDF`}
+                    </button>
+                  )}
+                  {!m.vocal && (
+                    <button type="button" onClick={() => lire(m.texte)}>
+                      🔊 Écouter
+                    </button>
+                  )}
+                  <button type="button" onClick={() => copier(m.texte, m.id)}>
+                    {copie === m.id ? '✓ Copié' : '📋 Copier'}
+                  </button>
+                </div>
+              )}
             </div>
           );
         })}
@@ -171,6 +320,15 @@ export default function Assistant() {
       </div>
 
       {erreur && <p className="erreur" role="alert">{erreur}</p>}
+      {apercu && (
+        <ApercuPdf
+          pdf={apercu.blob}
+          titre={`Rapport ${NOMS_RAPPORTS[apercu.rapport.type] ?? ''} · ${apercu.rapport.du === apercu.rapport.au ? dateFr(apercu.rapport.du) : `${dateFr(apercu.rapport.du)} au ${dateFr(apercu.rapport.au)}`}`}
+          onFermer={() => setApercu(null)}
+          onTelecharger={() => enregistrer(apercu.blob, nomPdf(apercu.rapport))}
+          onPartager={typeof navigator !== 'undefined' && 'share' in navigator ? () => partager(apercu.blob, nomPdf(apercu.rapport)) : undefined}
+        />
+      )}
 
       <form className={styles.saisie} onSubmit={(e) => { e.preventDefault(); demander(saisie, false); }}>
         <input value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder={ecoute ? 'Je vous écoute…' : 'Votre question'} aria-label="Votre question" />
