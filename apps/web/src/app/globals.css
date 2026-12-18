@@ -145,3 +145,5 @@ select.a-choisir { border-color: #e53935; background: #fff5f5; font-weight: 600;
 .bouton-supprimer { background: #fff; color: #b91c1c; border: 1px solid #fecaca; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; white-space: nowrap; }
 .bouton-supprimer:hover { background: #fef2f2; border-color: #f87171; }
 .bouton-supprimer:disabled { opacity: 0.6; cursor: wait; }
+/* Bouton qui ressemble à un lien (ex. « Tout encaisser ») */
+.lien { background: none; border: 0; padding: 0; font: inherit; color: var(--bleu); font-weight: 600; text-decoration: underline; cursor: pointer; }
