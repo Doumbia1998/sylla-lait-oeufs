@@ -22,6 +22,7 @@ const MENU = [
   { href: '/gestion/fournisseurs', label: 'Fournisseurs' },
   { href: '/gestion/pertes', label: 'Pertes' },
   { href: '/gestion/depenses', label: 'Dépenses' },
+  { href: '/gestion/investissements', label: 'Investissements', admin: true },
   { href: '/gestion/assistant', label: 'Assistant IA' },
   { href: '/gestion/produits', label: 'Produits et prix', admin: true },
   { href: '/gestion/utilisateurs', label: 'Utilisateurs', admin: true },

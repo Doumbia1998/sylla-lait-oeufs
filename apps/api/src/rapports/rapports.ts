@@ -5,11 +5,12 @@ import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, depenses, fournisseurs, lignesCommande, livreurs, lots, paiementsFournisseurs, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
+import { bailleurs, clients, commandes, depenses, fournisseurs, investissements, lignesCommande, livreurs, lots, paiementsFournisseurs, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
 import { CATEGORIES as CAISSE, Mouvement, rapportCaisse } from '../caisse/caisse';
 import { situationLivreur } from '../livreurs/situation';
 import { jourEffectif, jourEffectifEntre, jourEffectifSql } from '../commandes/jour-effectif';
 import { CATEGORIES_DEPENSES } from '../depenses/depenses';
+import { rapportInvestissements } from '../investissements/situation';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
@@ -25,7 +26,7 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock'] as const;
+const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock', 'investissements'] as const;
 /** Un impayé est « en retard » après ce nombre de jours. */
 export const JOURS_RETARD = 7;
 type TypeRapport = (typeof TYPES)[number];
@@ -84,6 +85,8 @@ export class RapportsService {
         return this.stock(p.du, p.au);
       case 'caisse':
         return this.caisse(p.du, p.au);
+      case 'investissements':
+        return this.investissements(p.du, p.au);
     }
   }
 
@@ -94,9 +97,23 @@ export class RapportsService {
     return rapportCaisse(periode, soldeAvant, du, au);
   }
 
+  /** Investissements : apports du bailleur, remboursements et reste dû. */
+  async investissements(du: string, au: string): Promise<Rapport> {
+    const l = await this.db
+      .select({ m: investissements, bailleur: bailleurs.nom })
+      .from(investissements)
+      .innerJoin(bailleurs, eq(bailleurs.id, investissements.bailleurId))
+      .where(lte(investissements.jour, au));
+    return rapportInvestissements(
+      l.map((x) => ({ ...x.m, bailleur: x.bailleur, mode: MODES[x.m.mode] ?? x.m.mode })),
+      du,
+      au,
+    );
+  }
+
   async mouvementsCaisse(du: string, au: string): Promise<Mouvement[]> {
     const tz = this.tz;
-    const [regs, ventes, vers, paie, deps] = await Promise.all([
+    const [regs, ventes, vers, paie, deps, invs] = await Promise.all([
       this.db
         .select({ r: reglements, client: clients.nom })
         .from(reglements)
@@ -128,6 +145,11 @@ export class RapportsService {
         .innerJoin(fournisseurs, eq(fournisseurs.id, paiementsFournisseurs.fournisseurId))
         .where(and(gte(paiementsFournisseurs.payeLe, du), lte(paiementsFournisseurs.payeLe, au))),
       this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au))),
+      this.db
+        .select({ m: investissements, bailleur: bailleurs.nom })
+        .from(investissements)
+        .innerJoin(bailleurs, eq(bailleurs.id, investissements.bailleurId))
+        .where(and(gte(investissements.jour, du), lte(investissements.jour, au), eq(investissements.dansCaisse, true))),
     ]);
     const ref = (r: string | null) => (r ? ` (${r})` : '');
     return [
@@ -174,6 +196,15 @@ export class RapportsService {
           montantFcfa: d.montantFcfa,
         };
       }),
+      ...invs.map((x): Mouvement => ({
+        jour: x.m.jour,
+        sens: x.m.type === 'apport' ? 'entree' : 'sortie',
+        categorie: x.m.type === 'apport' ? CAISSE.apports : CAISSE.remboursements,
+        libelle:
+          (x.m.type === 'apport' ? `Apport de ${x.bailleur}${x.m.projet ? ` · ${x.m.projet}` : ''}` : `Remboursement à ${x.bailleur}`) + ref(x.m.reference),
+        mode: MODES[x.m.mode] ?? x.m.mode,
+        montantFcfa: x.m.montantFcfa,
+      })),
     ];
   }
 
@@ -1057,6 +1088,7 @@ const ecartJours = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:
 /** La caisse (résultat, argent de la ferme) est réservée aux administrateurs. */
 function verifierAcces(req: unknown, type: string) {
   if (type === 'caisse' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('La caisse est réservée aux administrateurs');
+  if (type === 'investissements' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('Les investissements sont réservés aux administrateurs');
 }
 
 type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };

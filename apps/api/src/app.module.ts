@@ -16,6 +16,7 @@ import { DB, Db } from './db/client';
 import { PertesController, PertesService } from './pertes/pertes';
 import { ProduitsController, ProduitsService } from './produits/produits';
 import { DepensesController, DepensesService } from './depenses/depenses';
+import { InvestissementsController, InvestissementsService } from './investissements/investissements';
 import { SuppressionsController, SuppressionsService } from './suppressions/suppressions';
 import { MonRapportController, RapportsController, RapportsService } from './rapports/rapports';
 import { SanteController } from './sante/sante.controller';
@@ -55,6 +56,7 @@ export class AppModule implements OnApplicationShutdown {
         MonRapportController,
         SuppressionsController,
         DepensesController,
+        InvestissementsController,
       ],
       providers: [
         { provide: CONFIG, useValue: config },
@@ -67,6 +69,7 @@ export class AppModule implements OnApplicationShutdown {
         RapportsService,
         SuppressionsService,
         DepensesService,
+        InvestissementsService,
         NotificationsService,
         GrandsClientsService,
         FacturesService,
