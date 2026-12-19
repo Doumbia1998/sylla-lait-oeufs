@@ -5,6 +5,7 @@ import { apiGestion } from '@/lib/api-gestion';
 import { fcfa, telephone } from '@/lib/format';
 import { PAIEMENTS } from '@/lib/types';
 import { useCompteur, useMiseAJourAuto } from '../Cloche';
+import { BoutonModifier, Champ } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 
 type Statut = 'a_preparer' | 'en_route' | 'livree' | 'annulee';
@@ -21,11 +22,12 @@ type Commande = {
   modifieePar: string | null;
   modifieeLe: string | null;
   fraisLivraisonFcfa: number;
+  zoneId: number | null;
   encaisseFcfa: number | null;
   livreurId: number | null;
   livreur: { id: number; nom: string; type: 'ferme' | 'externe' } | null;
   client: { nom: string; telephone: string; quartier: string | null };
-  lignes: { nom: string; format: string; quantite: number }[];
+  lignes: { id: number; nom: string; format: string; quantite: number; prixUnitaireFcfa: number }[];
 };
 
 const STATUTS: { id: Statut; label: string; classe: string }[] = [
@@ -42,11 +44,40 @@ const whatsapp = (t: string) => `https://wa.me/223${t.replace(/^\+?223/, '')}`;
 const aujourdhui = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Bamako' }).format(new Date());
 
 type Livreur = { id: number; nom: string; type: 'ferme' | 'externe'; actif: boolean };
+type Zone = { id: number; nom: string; fraisFcfa: number };
+
+/** Champs du bouton « Modifier » d'une commande. */
+function champsCommande(c: Commande, zones: Zone[]): Champ[] {
+  return [
+    { nom: 'clientNom', label: 'Nom du client', genre: 'texte', valeur: c.client.nom, requis: true },
+    { nom: 'clientQuartier', label: 'Quartier du client', genre: 'texte', valeur: c.client.quartier },
+    {
+      nom: 'lignes',
+      label: 'Produits',
+      genre: 'lignes',
+      valeur: c.lignes.map((l) => ({ id: l.id, libelle: `${l.nom} ${l.format}`, quantite: l.quantite, prixUnitaireFcfa: l.prixUnitaireFcfa })),
+      quantitesBloquees: c.statut === 'livree',
+      aide: c.statut === 'livree' ? 'Commande livrée : seuls les prix peuvent changer.' : 'Mettez 0 pour retirer un produit.',
+    },
+    { nom: 'dateLivraison', label: 'Date de livraison', genre: 'date', valeur: c.dateLivraison },
+    ...(c.modePaiement === 'credit'
+      ? []
+      : [{ nom: 'modePaiement', label: 'Paiement', genre: 'choix', valeur: c.modePaiement, options: PAIEMENTS.map((p) => ({ valeur: p.id, label: p.label })) } as Champ]),
+    { nom: 'zoneId', label: 'Quartier de livraison', genre: 'choix', valeur: c.zoneId, options: [{ valeur: null, label: '—' }, ...zones.map((z) => ({ valeur: z.id, label: `${z.nom} (${fcfa(z.fraisFcfa)})` }))] },
+    { nom: 'fraisLivraisonFcfa', label: 'Frais de livraison (FCFA)', genre: 'montant', valeur: c.fraisLivraisonFcfa, aide: 'Changer de quartier met ses frais.' },
+    { nom: 'adresse', label: 'Adresse', genre: 'texte', valeur: c.adresse },
+    { nom: 'note', label: 'Note', genre: 'long', valeur: c.note },
+  ];
+}
 
 export default function Commandes() {
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
   useEffect(() => {
     apiGestion<Livreur[]>('/livreurs').then((l) => setLivreurs(l.filter((x) => x.actif))).catch(() => {});
+  }, []);
+  const [zones, setZones] = useState<Zone[]>([]);
+  useEffect(() => {
+    apiGestion<Zone[]>('/zones/toutes').then(setZones).catch(() => {});
   }, []);
   const [date, setDate] = useState(aujourdhui);
   const [liste, setListe] = useState<Commande[] | null>(null);
@@ -121,7 +152,7 @@ export default function Commandes() {
                         Par {c.modifieePar} à {heure(c.modifieeLe)}
                       </div>
                     )}
-                    <div style={{ marginTop: 6 }}><BoutonSupprimer type="commande" id={c.id} libelle={`la commande n° ${c.id} de ${c.client.nom}`} apres={charger} /></div>
+                    <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}><BoutonModifier type="commande" id={c.id} libelle={`la commande n° ${c.id}`} champs={champsCommande(c, zones)} apres={charger} /><BoutonSupprimer type="commande" id={c.id} libelle={`la commande n° ${c.id} de ${c.client.nom}`} apres={charger} /></div>
                   </td>
                 </tr>
   );

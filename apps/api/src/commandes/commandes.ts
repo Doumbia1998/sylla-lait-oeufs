@@ -243,6 +243,7 @@ export class CommandesService {
       lignes: lignes
         .filter((l) => l.ligne.commandeId === commande.id)
         .map((l) => ({
+          id: l.ligne.id,
           produitId: l.produit.id,
           nom: l.produit.nom,
           format: l.produit.format,

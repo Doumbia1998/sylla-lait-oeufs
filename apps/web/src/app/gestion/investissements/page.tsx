@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { dateFr, MODES_REGLEMENT } from '@/lib/compte';
 import { fcfa, telephone } from '@/lib/format';
+import { BoutonModifier, Champ } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
+import { champMode } from '../champsModifier';
 import { useMiseAJourAuto } from '../Cloche';
 import { aujourdhui, BoutonsPdf, periodeRaccourci, Rapport, VueRapport } from '../rapports/VueRapport';
 import styles from '../rapports/rapports.module.css';
@@ -29,6 +31,22 @@ type MouvementInv = {
 };
 type Tableau = { total: Situation; bailleurs: Bailleur[]; projets: { projet: string; montantFcfa: number }[]; mouvements: MouvementInv[] };
 type Operation = 'apport' | 'remboursement';
+
+const champsBailleur = (b: Bailleur): Champ[] => [
+  { nom: 'nom', label: 'Nom du bailleur', genre: 'texte', valeur: b.nom, requis: true },
+  { nom: 'telephone', label: 'Téléphone', genre: 'tel', valeur: b.telephone },
+  { nom: 'note', label: 'Accord (remboursement, conditions…)', genre: 'long', valeur: b.note },
+];
+
+const champsMouvement = (m: MouvementInv): Champ[] => [
+  { nom: 'jour', label: 'Date', genre: 'date', valeur: m.jour },
+  { nom: 'montantFcfa', label: 'Montant (FCFA)', genre: 'montant', valeur: m.montantFcfa },
+  champMode(m.mode, m.type === 'apport' ? 'Reçu en' : 'Payé en'),
+  ...(m.type === 'apport' ? [{ nom: 'projet', label: 'Projet financé', genre: 'texte', valeur: m.projet } as Champ] : []),
+  { nom: 'reference', label: 'Référence', genre: 'texte', valeur: m.reference },
+  { nom: 'note', label: 'Détail', genre: 'texte', valeur: m.note },
+  { nom: 'dansCaisse', label: m.type === 'apport' ? "L'argent est entré dans la caisse de la ferme" : "L'argent est sorti de la caisse de la ferme", genre: 'case', valeur: m.dansCaisse },
+];
 
 const vide = { montant: '', mode: 'especes', projet: '', dansCaisse: true, reference: '', note: '' };
 
@@ -198,7 +216,7 @@ export default function Investissements() {
                       <td>{fcfa(b.situation.apporteFcfa)}</td>
                       <td>{fcfa(b.situation.rembourseFcfa)}</td>
                       <td><strong>{fcfa(b.situation.resteFcfa)}</strong></td>
-                      <td><BoutonSupprimer type="bailleur" id={b.id} libelle={`le bailleur ${b.nom}`} apres={charger} /></td>
+                      <td style={{ whiteSpace: 'nowrap' }}><BoutonModifier type="bailleur" id={b.id} libelle={`le bailleur ${b.nom}`} champs={champsBailleur(b)} apres={charger} />{' '}<BoutonSupprimer type="bailleur" id={b.id} libelle={`le bailleur ${b.nom}`} apres={charger} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -209,7 +227,8 @@ export default function Investissements() {
                 Bailleur : <strong>{t.bailleurs[0].nom}</strong>
                 {t.bailleurs[0].telephone && <> · {telephone(t.bailleurs[0].telephone)}</>}
                 {t.bailleurs[0].note && <> · {t.bailleurs[0].note}</>}
-                {t.bailleurs[0].dernierRemboursement && <> · dernier remboursement le {dateFr(t.bailleurs[0].dernierRemboursement)}</>}
+                {t.bailleurs[0].dernierRemboursement && <> · dernier remboursement le {dateFr(t.bailleurs[0].dernierRemboursement)}</>}{' '}
+                <BoutonModifier type="bailleur" id={t.bailleurs[0].id} libelle={`le bailleur ${t.bailleurs[0].nom}`} champs={champsBailleur(t.bailleurs[0])} apres={charger} />
               </p>
             )}
           </section>
@@ -334,7 +353,7 @@ export default function Investissements() {
                       </td>
                       <td>{MODES_REGLEMENT.find((x) => x.id === m.mode)?.label ?? m.mode}</td>
                       <td><strong>{fcfa(m.montantFcfa)}</strong></td>
-                      <td><BoutonSupprimer type="investissement" id={m.id} libelle={`${m.type === 'apport' ? 'l’apport' : 'le remboursement'} de ${fcfa(m.montantFcfa)} du ${dateFr(m.jour)}`} apres={charger} /></td>
+                      <td style={{ whiteSpace: 'nowrap' }}><BoutonModifier type="investissement" id={m.id} libelle={`${m.type === 'apport' ? 'l’apport' : 'le remboursement'} du ${dateFr(m.jour)}`} champs={champsMouvement(m)} apres={charger} />{' '}<BoutonSupprimer type="investissement" id={m.id} libelle={`${m.type === 'apport' ? 'l’apport' : 'le remboursement'} de ${fcfa(m.montantFcfa)} du ${dateFr(m.jour)}`} apres={charger} /></td>
                     </tr>
                   ))}
                 </tbody>

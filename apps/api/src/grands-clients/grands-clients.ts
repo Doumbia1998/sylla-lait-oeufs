@@ -189,7 +189,13 @@ export class GrandsClientsService {
           montantFcfa: r.montantFcfa,
           libelle: `Règlement ${MODES[r.mode]}${r.reference ? ` (${r.reference})` : ''}`,
         })),
-      ).reverse(),
+      )
+        .reverse()
+        // Détail du règlement pour le bouton « Modifier ».
+        .map((l) => {
+          const r = l.type === 'reglement' ? reg.find((x) => x.id === l.id) : undefined;
+          return r ? { ...l, reglement: { montantFcfa: r.montantFcfa, mode: r.mode, reference: r.reference, recuLe: r.recuLe, note: r.note } } : l;
+        }),
     };
   }
 

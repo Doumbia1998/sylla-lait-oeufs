@@ -1,6 +1,8 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
+import { champMode } from '../champsModifier';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { dateFr, MODES_REGLEMENT } from '@/lib/compte';
@@ -121,7 +123,11 @@ export default function Fournisseurs() {
                   <td><strong>{fcfa(Math.max(0, x.situation.resteAPayerFcfa))}</strong>{x.situation.resteAPayerFcfa < 0 && <><br /><span className="doux">Avance {fcfa(-x.situation.resteAPayerFcfa)}</span></>}</td>
                   <td>{fcfa(x.situation.enStockFcfa)}</td>
                   <td>{fcfa(x.situation.payeFcfa)}</td>
-                  <td><button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>{x.id === choisi ? 'Fermer' : 'Détail'}</button>{' '}<BoutonSupprimer type="fournisseur" id={x.id} libelle={`le fournisseur ${x.nom}`} apres={() => { if (choisi === x.id) setChoisi(null); charger(); }} /></td>
+                  <td><button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>{x.id === choisi ? 'Fermer' : 'Détail'}</button>{' '}<BoutonModifier type="fournisseur" id={x.id} libelle={`le fournisseur ${x.nom}`} apres={charger} champs={[
+                    { nom: 'nom', label: 'Nom', genre: 'texte', valeur: x.nom, requis: true },
+                    { nom: 'telephone', label: 'Téléphone', genre: 'tel', valeur: x.telephone },
+                    { nom: 'localite', label: 'Localité', genre: 'texte', valeur: x.localite },
+                  ]} />{' '}<BoutonSupprimer type="fournisseur" id={x.id} libelle={`le fournisseur ${x.nom}`} apres={() => { if (choisi === x.id) setChoisi(null); charger(); }} /></td>
                 </tr>
               ))}
             </tbody>
@@ -169,7 +175,13 @@ export default function Fournisseurs() {
                 <table>
                   <tbody>
                     {detail.paiements.map((p) => (
-                      <tr key={p.id}><td>{dateFr(p.payeLe)}</td><td>{MODES_REGLEMENT.find((m) => m.id === p.mode)?.label}{p.reference ? ` (${p.reference})` : ''}</td><td><strong>{fcfa(p.montantFcfa)}</strong></td><td><BoutonSupprimer type="paiement-fournisseur" id={p.id} libelle={`le paiement de ${fcfa(p.montantFcfa)} à ${f.nom}`} apres={charger} /></td></tr>
+                      <tr key={p.id}><td>{dateFr(p.payeLe)}</td><td>{MODES_REGLEMENT.find((m) => m.id === p.mode)?.label}{p.reference ? ` (${p.reference})` : ''}</td><td><strong>{fcfa(p.montantFcfa)}</strong></td><td style={{ whiteSpace: 'nowrap' }}><BoutonModifier type="paiement-fournisseur" id={p.id} libelle={`le paiement du ${dateFr(p.payeLe)}`} apres={charger} champs={[
+                        { nom: 'montantFcfa', label: 'Montant (FCFA)', genre: 'montant', valeur: p.montantFcfa },
+                        champMode(p.mode, 'Mode'),
+                        { nom: 'reference', label: 'Référence', genre: 'texte', valeur: p.reference },
+                        { nom: 'payeLe', label: 'Payé le', genre: 'date', valeur: p.payeLe },
+                        { nom: 'note', label: 'Note', genre: 'texte', valeur: p.note ?? null },
+                      ]} />{' '}<BoutonSupprimer type="paiement-fournisseur" id={p.id} libelle={`le paiement de ${fcfa(p.montantFcfa)} à ${f.nom}`} apres={charger} /></td></tr>
                     ))}
                   </tbody>
                 </table>

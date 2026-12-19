@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 import { dateFr, MODES_REGLEMENT } from '@/lib/compte';
 import { fcfa } from '@/lib/format';
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
+import { champMode } from '../champsModifier';
 
 type Depense = {
   id: number;
@@ -168,7 +170,16 @@ export default function Depenses() {
                   <td>{[d.beneficiaire, d.description].filter(Boolean).join(' · ')}{d.enregistrePar && <><br /><span className="doux">Saisi par {d.enregistrePar}</span></>}</td>
                   <td>{MODES_REGLEMENT.find((m) => m.id === d.mode)?.label ?? d.mode}</td>
                   <td><strong>{fcfa(d.montantFcfa)}</strong></td>
-                  <td><BoutonSupprimer type="depense" id={d.id} libelle={`la dépense de ${fcfa(d.montantFcfa)} du ${dateFr(d.jour)}`} apres={charger} /></td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <BoutonModifier type="depense" id={d.id} libelle={`la dépense du ${dateFr(d.jour)}`} apres={charger} champs={[
+                      { nom: 'jour', label: 'Date', genre: 'date', valeur: d.jour },
+                      { nom: 'categorie', label: 'Catégorie', genre: 'choix', valeur: d.categorie, options: Object.entries(categories).map(([valeur, label]) => ({ valeur, label })) },
+                      { nom: 'montantFcfa', label: 'Montant (FCFA)', genre: 'montant', valeur: d.montantFcfa },
+                      champMode(d.mode, 'Payé en'),
+                      { nom: 'beneficiaire', label: 'À qui', genre: 'texte', valeur: d.beneficiaire },
+                      { nom: 'description', label: 'Détail', genre: 'texte', valeur: d.description },
+                    ]} />{' '}
+                    <BoutonSupprimer type="depense" id={d.id} libelle={`la dépense de ${fcfa(d.montantFcfa)} du ${dateFr(d.jour)}`} apres={charger} /></td>
                 </tr>
               ))}
             </tbody>

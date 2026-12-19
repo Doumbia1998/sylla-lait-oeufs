@@ -1,6 +1,8 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
+import { champMode } from '../champsModifier';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, jeton, utilisateurConnecte } from '@/lib/api-gestion';
 import { ApercuPdf } from '@/components/ApercuPdf';
@@ -239,6 +241,11 @@ export default function GrandsClients() {
                     <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32, margin: '0 6px 6px 0' }} onClick={() => setChoisi(x.id === choisi ? null : x.id)}>
                       {x.id === choisi ? 'Fermer' : 'Compte'}
                     </button>
+                    <BoutonModifier type="client" id={x.id} libelle={`le grand client ${x.nom}`} apres={charger} champs={[
+                      { nom: 'nom', label: 'Nom', genre: 'texte', valeur: x.nom, requis: true },
+                      { nom: 'telephone', label: 'Téléphone', genre: 'tel', valeur: x.telephone },
+                      { nom: 'quartier', label: 'Quartier', genre: 'texte', valeur: x.quartier },
+                    ]} />{' '}
                     <BoutonSupprimer type="client" id={x.id} libelle={`le grand client ${x.nom}`} apres={() => { if (choisi === x.id) setChoisi(null); charger(); }} />
                   </td>
                 </tr>
@@ -343,7 +350,15 @@ export default function GrandsClients() {
                       <td>{l.debitFcfa ? fcfa(l.debitFcfa) : ''}</td>
                       <td>{l.creditFcfa ? fcfa(l.creditFcfa) : ''}</td>
                       <td><strong>{fcfa(l.soldeFcfa)}</strong></td>
-                      {admin && <td>{l.id && l.type && <BoutonSupprimer type={l.type} id={l.id} libelle={l.type === 'commande' ? `la commande n° ${l.id}` : `ce règlement de ${fcfa(l.creditFcfa)}`} apres={charger} />}</td>}
+                      {admin && <td style={{ whiteSpace: 'nowrap' }}>{l.id && l.reglement && (
+                        <><BoutonModifier type="reglement" id={l.id} libelle={`le règlement du ${dateFr(l.reglement.recuLe)}`} apres={charger} champs={[
+                          { nom: 'montantFcfa', label: 'Montant (FCFA)', genre: 'montant', valeur: l.reglement.montantFcfa },
+                          champMode(l.reglement.mode, 'Mode'),
+                          { nom: 'reference', label: 'N° de chèque ou référence', genre: 'texte', valeur: l.reglement.reference },
+                          { nom: 'recuLe', label: 'Reçu le', genre: 'date', valeur: l.reglement.recuLe },
+                          { nom: 'note', label: 'Note', genre: 'texte', valeur: l.reglement.note },
+                        ]} />{' '}</>
+                      )}{l.id && l.type && <BoutonSupprimer type={l.type} id={l.id} libelle={l.type === 'commande' ? `la commande n° ${l.id}` : `ce règlement de ${fcfa(l.creditFcfa)}`} apres={charger} />}</td>}
                     </tr>
                   ))}
                 </tbody>

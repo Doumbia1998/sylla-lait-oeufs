@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
@@ -12,6 +13,10 @@ type Produit = {
   prixFcfa: number | null;
   coutFcfa: number;
   actif: boolean;
+  conservationHeures: number;
+  seuilAlerte: number;
+  piecesParUnite: number;
+  ordre: number;
 };
 type Brouillon = { prix: string; cout: string; actif: boolean };
 
@@ -141,6 +146,16 @@ export default function Produits() {
                   Visible sur le site
                 </label>
                 <button className="bouton" disabled={!modifie}>Enregistrer</button>
+                <BoutonModifier type="produit" id={p.id} libelle={`le produit ${p.nom}`} apres={charger} petit={false} champs={[
+                  { nom: 'nom', label: 'Nom', genre: 'texte', valeur: p.nom, requis: true },
+                  { nom: 'format', label: 'Format (1 litre, plateau de 30…)', genre: 'texte', valeur: p.format, requis: true },
+                  { nom: 'prixFcfa', label: 'Prix de vente (FCFA)', genre: 'montant', valeur: p.prixFcfa, facultatif: true, aide: 'Vide = « Prix sur demande »' },
+                  { nom: 'coutFcfa', label: "Coût d'achat (FCFA)", genre: 'montant', valeur: p.coutFcfa },
+                  { nom: 'conservationHeures', label: 'Conservation d’un lot (heures)', genre: 'nombre', valeur: p.conservationHeures },
+                  { nom: 'seuilAlerte', label: "Seuil d'alerte de stock", genre: 'nombre', valeur: p.seuilAlerte },
+                  { nom: 'piecesParUnite', label: 'Pièces par unité (30 pour un plateau d’œufs)', genre: 'nombre', valeur: p.piecesParUnite },
+                  { nom: 'ordre', label: 'Ordre d’affichage sur le site', genre: 'nombre', valeur: p.ordre },
+                ]} />
                 <BoutonSupprimer type="produit" id={p.id} libelle={`le produit ${p.nom} ${p.format}`} apres={charger} petit={false} />
               </div>
             </form>
