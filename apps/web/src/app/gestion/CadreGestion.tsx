@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { deconnecter, jeton, Utilisateur, utilisateurConnecte } from '@/lib/api-gestion';
+import { apiGestion, deconnecter, jeton, Utilisateur, utilisateurConnecte } from '@/lib/api-gestion';
+import { rattacherAppareil } from '@/lib/notifications';
 import { BoutonNotifications } from './Notifications';
 import { Cloche, FournisseurCompteur, PastilleMenu } from './Cloche';
 import styles from './gestion.module.css';
@@ -38,12 +39,24 @@ export function CadreGestion({ children }: { children: React.ReactNode }) {
     const u = utilisateurConnecte();
     if (!page && (!jeton() || !u)) router.replace('/gestion/connexion');
     else if (u?.role === 'livreur' && chemin !== '/gestion/livraisons' && chemin !== '/gestion/rapports' && !page) router.replace('/gestion/livraisons');
+    // « Mes livraisons » est l'écran des livreurs : l'équipe suit les livraisons dans « Commandes » et « Livreurs ».
+    else if (u && u.role !== 'livreur' && chemin === '/gestion/livraisons') router.replace('/gestion/commandes');
     else {
       setMoi(u);
       setPret(true);
     }
-  }, [page, router]);
+  }, [page, router, chemin]);
   useEffect(() => setOuvert(false), [chemin]);
+  // Rôle changé dans « Utilisateurs » depuis la connexion (ex. compte passé en livreur) : on se reconnecte pour avoir le bon écran.
+  useEffect(() => {
+    if (page || !jeton()) return;
+    apiGestion<Utilisateur>('/moi')
+      .then((vrai) => {
+        if (vrai.role !== utilisateurConnecte()?.role) return deconnecter();
+        return rattacherAppareil();
+      })
+      .catch(() => {});
+  }, [page]);
 
   if (page) return <>{children}</>;
   if (!pret) return null;

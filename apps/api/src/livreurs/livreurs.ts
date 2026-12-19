@@ -212,9 +212,15 @@ export class LivreursService {
   // ---- Côté livreur ----
   private async livreurDe(utilisateurId: number) {
     let [l] = await this.db.select().from(livreurs).where(eq(livreurs.utilisateurId, utilisateurId));
+    const [u] = l || utilisateurId <= 0 ? [] : await this.db.select().from(utilisateurs).where(eq(utilisateurs.id, utilisateurId));
+    if (!l && (utilisateurId <= 0 || (u && u.role !== 'livreur'))) {
+      // Administrateur ou employé arrivé sur l'écran des livreurs (souvent par une notification « Livraison n° … »).
+      throw new ForbiddenException(
+        "Vous êtes connecté avec un compte de l'équipe, pas avec un compte livreur. Les livraisons de tous les livreurs sont dans « Commandes » et « Livreurs ».",
+      );
+    }
     if (!l) {
       // Compte créé dans « Utilisateurs » : on le relie au livreur qui porte le même nom, s'il n'y en a qu'un.
-      const [u] = await this.db.select().from(utilisateurs).where(eq(utilisateurs.id, utilisateurId));
       const libres = u ? (await this.db.select().from(livreurs).where(isNull(livreurs.utilisateurId))).filter((x) => memeNom(x.nom, u.nom)) : [];
       if (libres.length === 1) {
         [l] = await this.db.update(livreurs).set({ utilisateurId }).where(eq(livreurs.id, libres[0].id)).returning();

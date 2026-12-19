@@ -65,3 +65,15 @@ export async function desactiverNotifications(): Promise<EtatNotifications> {
 export function envoyerEssai() {
   return apiGestion<{ appareils: number; envoyees: number }>('/notifications/essai', { method: 'POST' });
 }
+
+/**
+ * Rattache les notifications de cet appareil à la personne connectée maintenant.
+ * Sans cela, un téléphone où un livreur s'est connecté une fois continue de recevoir ses livraisons,
+ * même quand l'administrateur s'y reconnecte.
+ */
+export async function rattacherAppareil() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return;
+  if (Notification.permission !== 'granted') return;
+  const { abo } = await abonnementActuel();
+  if (abo) await apiGestion('/notifications/abonnement', { method: 'POST', body: JSON.stringify(abo.toJSON()) });
+}
