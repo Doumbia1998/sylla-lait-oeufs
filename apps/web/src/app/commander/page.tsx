@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { ENTREPRISE } from '@/lib/entreprise';
+import { ENTREPRISE, lienWhatsapp } from '@/lib/entreprise';
 import { fcfa } from '@/lib/format';
 import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
 import { PAIEMENTS, type ModePaiement, type Produit } from '@/lib/types';
@@ -116,10 +116,11 @@ export default function Commander() {
               <div>
                 <strong>{p.nom}</strong>
                 <div className="doux">{p.format} · {fcfa(p.prixFcfa)}</div>
-                {p.prixFcfa != null && <PastilleStock disponible={p.disponible} />}
+                <PastilleStock disponible={p.disponible} />
               </div>
               {p.prixFcfa == null ? (
-                <span className="doux">Bientôt</span>
+                // Pas encore de prix : le client voit le stock et commande sur WhatsApp.
+                <a className="bouton clair" href={lienWhatsapp(ENTREPRISE.whatsapp[0])}>WhatsApp</a>
               ) : p.disponible === 0 ? (
                 <BoutonAlerte produitId={p.id} nom={`${p.nom} ${p.format}`} compact />
               ) : (

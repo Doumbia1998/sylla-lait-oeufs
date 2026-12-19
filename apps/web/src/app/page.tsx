@@ -74,17 +74,19 @@ export default async function Vitrine() {
                 <article key={p.id} className="carte">
                   <div className={styles.pastilles}>
                     <span className="pastille">{CATEGORIES[p.categorie]}</span>
-                    {p.prixFcfa != null && <PastilleStock disponible={p.disponible} />}
+                    <PastilleStock disponible={p.disponible} />
                   </div>
                   <h3 className={styles.nomProduit}>{p.nom}</h3>
                   <p className="doux">{p.format}</p>
                   <p className={styles.prix}>{fcfa(p.prixFcfa)}</p>
-                  {p.prixFcfa != null &&
-                    (p.disponible === 0 ? (
-                      <BoutonAlerte produitId={p.id} nom={`${p.nom} ${p.format}`} />
-                    ) : (
-                      <Link className="bouton clair" href={`/commander?ajout=${p.id}`}>Ajouter</Link>
-                    ))}
+                  {p.prixFcfa == null ? (
+                    // Pas encore de prix : le client voit le stock et commande sur WhatsApp.
+                    <a className="bouton clair" href={lienWhatsapp(wa1)}>Commander sur WhatsApp</a>
+                  ) : p.disponible === 0 ? (
+                    <BoutonAlerte produitId={p.id} nom={`${p.nom} ${p.format}`} />
+                  ) : (
+                    <Link className="bouton clair" href={`/commander?ajout=${p.id}`}>Ajouter</Link>
+                  )}
                 </article>
               ))}
             </div>

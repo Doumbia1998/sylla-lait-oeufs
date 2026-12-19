@@ -120,6 +120,9 @@ export default function Produits() {
               <div>
                 <strong>{p.nom}</strong> <span className="doux">· {p.format}</span>
                 <div className="doux">Sur le site : {p.actif ? fcfa(p.prixFcfa) : 'caché'}</div>
+                {p.actif && p.prixFcfa == null && (
+                  <div className="erreur">Sans prix de vente, ce produit ne peut pas être commandé sur le site (bouton WhatsApp à la place).</div>
+                )}
               </div>
               <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
                 <label style={{ flex: '1 1 130px' }}>
