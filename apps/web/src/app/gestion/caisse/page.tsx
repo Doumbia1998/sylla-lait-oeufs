@@ -161,7 +161,7 @@ function Caisse() {
     <>
       <h1>Caisse</h1>
       <p className="doux">
-        Ce qui est entré (règlements des clients, ventes payées, argent remis par les livreurs), ce qui est sorti (fournisseurs, dépenses) et le résultat.
+        Ce qui est entré (règlements des clients, ventes payées, argent remis par les livreurs, apports du bailleur), ce qui est sorti (fournisseurs, dépenses, remboursements au bailleur) et le résultat.
       </p>
 
       <form className="carte" onSubmit={enregistrer} style={{ display: 'grid', gap: 10, marginBottom: 16 }}>
@@ -255,7 +255,7 @@ function Caisse() {
         </>)}
         {message && <p role="status" style={{ margin: 0 }}>✓ {message}</p>}
         <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>
-          L&apos;argent des livreurs entre dans la caisse quand vous touchez « Versement reçu » dans <Link href="/gestion/livreurs">Livreurs</Link>. Les commandes payées s&apos;enregistrent dans <Link href="/gestion/commandes">Commandes</Link>.
+          L&apos;argent des livreurs entre dans la caisse quand vous touchez « Versement reçu » dans <Link href="/gestion/livreurs">Livreurs</Link>. Les commandes payées s&apos;enregistrent dans <Link href="/gestion/commandes">Commandes</Link>. L&apos;argent du bailleur (apports et remboursements) se note dans <Link href="/gestion/investissements">Investissements</Link>.
         </p>
       </form>
 

@@ -3,11 +3,13 @@ import { and, asc, eq, lt, sql } from 'drizzle-orm';
 import { AdminGuard, IDENTIFIANT_PRINCIPAL, utilisateurDe } from '../auth/auth';
 import { DB, Db } from '../db/client';
 import {
+  bailleurs,
   clients,
   commandes,
   depenses,
   factures,
   fournisseurs,
+  investissements,
   lignesCommande,
   livreurs,
   lots,
@@ -24,6 +26,8 @@ export const TYPES_SUPPRESSION = [
   'commande',
   'reglement',
   'depense',
+  'investissement',
+  'bailleur',
   'facture',
   'versement',
   'paiement-fournisseur',
@@ -64,6 +68,10 @@ export class SuppressionsService {
           if (!r.length) throw new NotFoundException('Dépense introuvable');
           return { ok: true, message: 'Dépense supprimée.' };
         }
+        case 'investissement':
+          return this.investissement(tx, id);
+        case 'bailleur':
+          return this.bailleur(tx, id, tout);
         case 'facture': {
           const r = await tx.delete(factures).where(eq(factures.id, id)).returning({ numero: factures.numero });
           if (!r.length) throw new NotFoundException('Facture introuvable');
@@ -208,6 +216,31 @@ export class SuppressionsService {
     await tx.delete(paiementsFournisseurs).where(eq(paiementsFournisseurs.fournisseurId, id));
     await tx.delete(fournisseurs).where(eq(fournisseurs.id, id));
     return { ok: true, message: `Fournisseur ${f.nom} supprimé.` };
+  }
+
+  /** Un apport ne peut pas être supprimé si la ferme a déjà remboursé plus que ce qui resterait apporté. */
+  private async investissement(tx: Tx, id: number) {
+    const [m] = await tx.select().from(investissements).where(eq(investissements.id, id));
+    if (!m) throw new NotFoundException('Opération introuvable');
+    if (m.type === 'apport') {
+      const l = await tx.select().from(investissements).where(eq(investissements.bailleurId, m.bailleurId));
+      const apporte = l.filter((x) => x.type === 'apport' && x.id !== id).reduce((s, x) => s + x.montantFcfa, 0);
+      const rembourse = l.filter((x) => x.type === 'remboursement').reduce((s, x) => s + x.montantFcfa, 0);
+      if (rembourse > apporte)
+        throw new ConflictException('Cet apport a déjà été en partie remboursé. Supprimez d’abord les remboursements en trop, ou corrigez le montant.');
+    }
+    await tx.delete(investissements).where(eq(investissements.id, id));
+    return { ok: true, message: m.type === 'apport' ? 'Apport supprimé.' : 'Remboursement supprimé.' };
+  }
+
+  private async bailleur(tx: Tx, id: number, tout: boolean) {
+    const [b] = await tx.select().from(bailleurs).where(eq(bailleurs.id, id));
+    if (!b) throw new NotFoundException('Bailleur introuvable');
+    const [{ n }] = await tx.select({ n: sql<number>`count(*)::int` }).from(investissements).where(eq(investissements.bailleurId, id));
+    if (n && !tout) throw new ConflictException({ message: `${b.nom} a ${pluriel(n, 'opération')} (apports et remboursements). Tout sera supprimé avec lui.`, aConfirmer: true });
+    await tx.delete(investissements).where(eq(investissements.bailleurId, id));
+    await tx.delete(bailleurs).where(eq(bailleurs.id, id));
+    return { ok: true, message: `Bailleur ${b.nom} supprimé.` };
   }
 
   private async produit(tx: Tx, id: number) {

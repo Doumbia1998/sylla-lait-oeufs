@@ -1,6 +1,7 @@
 // La caisse : tout l'argent qui entre dans la ferme et tout ce qui en sort, sur une période.
 // Entrées : règlements des clients, ventes payées directement à la ferme, versements des livreurs.
 // Sorties : paiements aux fournisseurs, dépenses.
+// Investissements : l'apport du bailleur entre, le remboursement sort (sauf opération « hors caisse »).
 
 import { Cellule, Rapport, somme } from '../rapports/document';
 
@@ -38,6 +39,10 @@ export function rapportCaisse(mouvements: Mouvement[], soldeAvantFcfa: number, d
   const totalSorties = somme(sorties, (m) => m.montantFcfa);
   const resultat = totalEntrees - totalSorties;
   const soldeFin = soldeAvantFcfa + resultat;
+  // L'argent du bailleur (apport ou remboursement) passe par la caisse mais n'est ni un gain ni une perte :
+  // il compte dans le solde, pas dans le résultat de l'activité.
+  const bailleur = somme(l.filter((m) => m.categorie === CATEGORIES.apports), (m) => m.montantFcfa) - somme(l.filter((m) => m.categorie === CATEGORIES.remboursements), (m) => m.montantFcfa);
+  const activite = resultat - bailleur;
   const parCategorie = (liste: Mouvement[]) => {
     const t = new Map<string, number>();
     for (const m of liste) t.set(m.categorie, (t.get(m.categorie) ?? 0) + m.montantFcfa);
@@ -78,7 +83,7 @@ export function rapportCaisse(mouvements: Mouvement[], soldeAvantFcfa: number, d
     du,
     au,
     resume: [
-      { libelle: resultat >= 0 ? 'Résultat : bénéfice de caisse' : 'Résultat : la caisse a perdu', valeur: resultat, type: 'fcfa', accent: resultat >= 0 ? 'vert' : 'rouge' },
+      { libelle: activite >= 0 ? 'Résultat : bénéfice de caisse' : 'Résultat : la caisse a perdu', valeur: activite, type: 'fcfa', accent: activite >= 0 ? 'vert' : 'rouge' },
       { libelle: 'Encaissé (entrées)', valeur: totalEntrees, type: 'fcfa', accent: 'vert' },
       { libelle: 'Décaissé (sorties)', valeur: totalSorties, type: 'fcfa', accent: 'rouge' },
       { libelle: 'Règlements des clients', valeur: catE.get(CATEGORIES.reglements) ?? 0, type: 'fcfa' },
@@ -86,6 +91,8 @@ export function rapportCaisse(mouvements: Mouvement[], soldeAvantFcfa: number, d
       { libelle: 'Versements des livreurs', valeur: catE.get(CATEGORIES.livreurs) ?? 0, type: 'fcfa' },
       { libelle: 'Paiements des fournisseurs', valeur: catS.get(CATEGORIES.fournisseurs) ?? 0, type: 'fcfa' },
       { libelle: 'Dépenses', valeur: total(catS, CATEGORIES.depenses), type: 'fcfa' },
+      ...(catE.has(CATEGORIES.apports) ? [{ libelle: 'Apports du bailleur', valeur: catE.get(CATEGORIES.apports)!, type: 'fcfa' as const }] : []),
+      ...(catS.has(CATEGORIES.remboursements) ? [{ libelle: 'Remboursements au bailleur', valeur: catS.get(CATEGORIES.remboursements)!, type: 'fcfa' as const }] : []),
       { libelle: 'Solde de la caisse au début', valeur: soldeAvantFcfa, type: 'fcfa' },
       { libelle: 'Solde de la caisse à la fin', valeur: soldeFin, type: 'fcfa', accent: soldeFin < 0 ? 'rouge' : undefined },
     ],
@@ -152,7 +159,7 @@ export function rapportCaisse(mouvements: Mouvement[], soldeAvantFcfa: number, d
     ],
     note:
       "Entrées : règlements des clients, ventes payées directement à la ferme (mobile money, espèces) et argent remis par les livreurs. " +
-      "Sorties : paiements aux fournisseurs et dépenses. L'argent encore chez un livreur n'entre dans la caisse que le jour où il le remet. " +
+      "Sorties : paiements aux fournisseurs et dépenses. L'argent du bailleur (apports et remboursements, menu Investissements) entre et sort aussi de la caisse : il compte dans le solde, mais pas dans le résultat (ce n'est ni un gain ni une perte). L'argent encore chez un livreur n'entre dans la caisse que le jour où il le remet. " +
       'Le solde de la caisse part de zéro au premier enregistrement du logiciel.',
   };
 }
@@ -164,4 +171,6 @@ export const CATEGORIES = {
   livreurs: 'Versements des livreurs',
   fournisseurs: 'Paiements des fournisseurs',
   depenses: 'Dépenses',
+  apports: 'Apports du bailleur',
+  remboursements: 'Remboursements au bailleur',
 } as const;

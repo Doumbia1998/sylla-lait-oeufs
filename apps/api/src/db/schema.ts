@@ -338,3 +338,45 @@ export const factures = pgTable(
   },
   (t) => [index('factures_client_idx').on(t.clientId)],
 );
+
+/**
+ * Bailleurs : la personne (ou l'organisme) qui finance les projets de la ferme.
+ * Tout l'argent apporté est dû au bailleur et remboursé petit à petit, sans intérêts.
+ */
+export const bailleurs = pgTable('bailleurs', {
+  id: serial('id').primaryKey(),
+  nom: text('nom').notNull(),
+  telephone: text('telephone'),
+  note: text('note'),
+  actif: boolean('actif').notNull().default(true),
+  creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** apport : argent reçu du bailleur (la ferme lui doit plus) ; remboursement : argent rendu (la ferme lui doit moins). */
+export const typeInvestissement = pgEnum('type_investissement', ['apport', 'remboursement']);
+
+export const investissements = pgTable(
+  'investissements',
+  {
+    id: serial('id').primaryKey(),
+    bailleurId: integer('bailleur_id')
+      .notNull()
+      .references(() => bailleurs.id),
+    type: typeInvestissement('type').notNull(),
+    jour: date('jour').notNull(),
+    montantFcfa: integer('montant_fcfa').notNull(),
+    mode: modeReglement('mode').notNull().default('especes'),
+    /** Projet financé (poulailler, étable, moto…), pour un apport. */
+    projet: text('projet'),
+    /**
+     * L'argent passe par la caisse de la ferme (entrée pour un apport, sortie pour un remboursement).
+     * Faux quand le bailleur paie directement un achat (ex. il paie lui-même le fournisseur du matériel).
+     */
+    dansCaisse: boolean('dans_caisse').notNull().default(true),
+    reference: text('reference'),
+    note: text('note'),
+    enregistrePar: text('enregistre_par'),
+    creeLe: timestamp('cree_le', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('investissements_bailleur_idx').on(t.bailleurId), index('investissements_jour_idx').on(t.jour)],
+);
