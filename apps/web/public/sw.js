@@ -1,6 +1,6 @@
 // Service worker : rend le site installable et affiche une page de secours
 // quand il n'y a pas de réseau. Les données (/api) ne sont jamais mises en cache.
-const CACHE = 'sylla-v4';
+const CACHE = 'sylla-v5';
 const HORS_LIGNE = '/hors-ligne.html';
 
 self.addEventListener('install', (e) => {
@@ -35,7 +35,8 @@ self.addEventListener('push', (e) => {
     self.registration.showNotification(n.titre, {
       body: n.corps,
       icon: '/icones/icone-gestion-192.png',
-      badge: '/icones/favicon-48.png',
+      // Android n'utilise que la transparence du badge : il faut une silhouette blanche sur fond transparent.
+      badge: '/icones/badge-notification-96.png',
       tag: n.tag,
       data: { url: n.url },
       vibrate: [200, 100, 200],
