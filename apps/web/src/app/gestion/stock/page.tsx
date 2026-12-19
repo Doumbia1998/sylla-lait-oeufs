@@ -4,7 +4,7 @@ import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 
-type Produit = { id: number; nom: string; format: string };
+type Produit = { id: number; nom: string; format: string; prixFcfa?: number | null };
 type LigneLot = {
   lot: { id: number; code: string; quantiteInitiale: number; quantiteRestante: number; collecteLe: string; expireLe: string; fournisseur: string | null };
   produit: Produit;
@@ -74,7 +74,13 @@ export default function Stock() {
           prixAchatFcfa: prixAchat ? Number(prixAchat) : undefined,
         }),
       });
-      setMessage(`Ajouté au stock : ${quantite} (lot ${lot.code}).`);
+      const produit = produits.find((x) => x.id === produitId);
+      setMessage(
+        `Ajouté au stock : ${quantite} (lot ${lot.code}).` +
+          (produit && produit.prixFcfa === null
+            ? ` Attention : « ${produit.nom} » n'a pas de prix de vente. Les clients voient le stock mais ne peuvent pas le commander sur le site. Fixez le prix dans « Produits et prix ».`
+            : ''),
+      );
       setQuantite('');
       charger();
     } catch (err) {
