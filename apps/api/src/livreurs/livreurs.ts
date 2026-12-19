@@ -193,7 +193,7 @@ export class LivreursService {
             versements.filter((v) => v.livreurId === l.id).map((v) => v.montantFcfa),
             l.type,
           ),
-          versements: versements.filter((v) => v.livreurId === l.id).map((v) => ({ id: v.id, montantFcfa: v.montantFcfa, recuPar: v.recuPar })),
+          versements: versements.filter((v) => v.livreurId === l.id).map((v) => ({ id: v.id, montantFcfa: v.montantFcfa, jour: v.jour, recuPar: v.recuPar })),
         }))
         .filter((l) => l.actif || l.courses > 0),
     };

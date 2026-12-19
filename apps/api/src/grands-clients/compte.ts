@@ -65,6 +65,8 @@ export function situationCompte(
 
 export type LigneReleve = {
   date: string;
+  id: number;
+  type: 'commande' | 'reglement';
   libelle: string;
   debitFcfa: number;
   creditFcfa: number;

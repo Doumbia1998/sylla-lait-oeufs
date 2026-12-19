@@ -7,7 +7,17 @@ export type Situation = {
   enRetard: boolean;
   creditDisponibleFcfa: number | null;
 };
-export type LigneReleve = { date: string; id?: number; type?: 'commande' | 'reglement'; libelle: string; debitFcfa: number; creditFcfa: number; soldeFcfa: number };
+export type LigneReleve = {
+  date: string;
+  id?: number;
+  type?: 'commande' | 'reglement';
+  libelle: string;
+  debitFcfa: number;
+  creditFcfa: number;
+  soldeFcfa: number;
+  /** Détail d'un règlement (gestion seulement). */
+  reglement?: { montantFcfa: number; mode: string; reference: string | null; recuLe: string; note: string | null };
+};
 export type Echeance = 'jour' | 'semaine' | 'mois';
 
 export const ECHEANCES: { id: Echeance; label: string }[] = [

@@ -1,12 +1,13 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
 
 type Produit = { id: number; nom: string; format: string; prixFcfa?: number | null };
 type LigneLot = {
-  lot: { id: number; code: string; quantiteInitiale: number; quantiteRestante: number; collecteLe: string; expireLe: string; fournisseur: string | null };
+  lot: { id: number; code: string; quantiteInitiale: number; quantiteRestante: number; collecteLe: string; expireLe: string; fournisseur: string | null; fournisseurId: number | null; prixAchatFcfa: number | null };
   produit: Produit;
 };
 type Fournisseur = { id: number; nom: string; actif: boolean; derniersPrix: Record<string, number> };
@@ -157,7 +158,14 @@ export default function Stock() {
                   <td>{lot.quantiteRestante} / {lot.quantiteInitiale}</td>
                   <td>{new Date(lot.collecteLe).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
                   <td>{etat(lot.expireLe)}</td>
-                  <td><BoutonSupprimer type="lot" id={lot.id} libelle={`le lot ${lot.code} (${produit.nom} ${produit.format})`} apres={charger} /></td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    <BoutonModifier type="lot" id={lot.id} libelle={`le lot ${lot.code}`} apres={charger} champs={[
+                      { nom: 'quantiteInitiale', label: `Quantité collectée (${uniteDe(produit)})`, genre: 'nombre', valeur: lot.quantiteInitiale, aide: `Déjà sorti : ${lot.quantiteInitiale - lot.quantiteRestante}. Le reste est recalculé.` },
+                      { nom: 'expireLe', label: 'Expiration', genre: 'dateheure', valeur: lot.expireLe },
+                      { nom: 'fournisseurId', label: 'Fournisseur', genre: 'choix', valeur: lot.fournisseurId, options: [{ valeur: null, label: lot.fournisseur && !lot.fournisseurId ? lot.fournisseur : '—' }, ...fournisseurs.map((f) => ({ valeur: f.id, label: f.nom }))] },
+                      { nom: 'prixAchatFcfa', label: "Prix d'achat d'une unité (FCFA)", genre: 'montant', valeur: lot.prixAchatFcfa, facultatif: true },
+                    ]} />{' '}
+                    <BoutonSupprimer type="lot" id={lot.id} libelle={`le lot ${lot.code} (${produit.nom} ${produit.format})`} apres={charger} /></td>
                 </tr>
               ))}
             </tbody>

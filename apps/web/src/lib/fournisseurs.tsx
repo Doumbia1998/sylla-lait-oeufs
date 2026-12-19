@@ -25,7 +25,7 @@ export type DetailFournisseur = {
   fournisseur: { nom: string };
   situation: Situation;
   livraisons: Livraison[];
-  paiements: { id: number; montantFcfa: number; mode: string; reference: string | null; payeLe: string }[];
+  paiements: { id: number; montantFcfa: number; mode: string; reference: string | null; payeLe: string; note?: string | null }[];
 };
 
 /** Tableau des livraisons d'un fournisseur (gestion et portail). */

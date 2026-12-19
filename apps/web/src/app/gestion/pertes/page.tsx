@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion } from '@/lib/api-gestion';
@@ -102,7 +103,13 @@ export default function Pertes() {
                     <td>{perte.quantite}</td>
                     <td>{RAISONS.find((r) => r.id === perte.raison)?.label}</td>
                     <td>{fcfa(perte.coutFcfa)}</td>
-                    <td><BoutonSupprimer type="perte" id={perte.id} libelle={`cette perte (${perte.quantite} × ${p.nom})`} apres={charger} /></td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <BoutonModifier type="perte" id={perte.id} libelle={`la perte (${p.nom})`} apres={charger} champs={[
+                        { nom: 'quantite', label: 'Quantité (en pièces : œufs, bouteilles…)', genre: 'nombre', valeur: perte.quantite, aide: 'Le stock du lot et le coût sont corrigés.' },
+                        { nom: 'raison', label: 'Raison', genre: 'choix', valeur: perte.raison, options: RAISONS.map((r) => ({ valeur: r.id, label: r.label })) },
+                        { nom: 'note', label: 'Note', genre: 'texte', valeur: perte.note },
+                      ]} />{' '}
+                      <BoutonSupprimer type="perte" id={perte.id} libelle={`cette perte (${perte.quantite} × ${p.nom})`} apres={charger} /></td>
                   </tr>
                 ))}
               </tbody>

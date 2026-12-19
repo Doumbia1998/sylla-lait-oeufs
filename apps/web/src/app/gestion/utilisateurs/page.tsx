@@ -1,5 +1,6 @@
 'use client';
 
+import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
@@ -130,6 +131,11 @@ export default function Utilisateurs() {
                   </td>
                   <td>{c.actif ? <span className="pastille vert">Actif</span> : <span className="pastille rouge">Désactivé</span>}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
+                    <BoutonModifier type="utilisateur" id={c.id} libelle={`le compte ${c.identifiant}`} apres={charger} champs={[
+                      { nom: 'nom', label: 'Nom', genre: 'texte', valeur: c.nom, requis: true },
+                      { nom: 'identifiant', label: 'Identifiant de connexion', genre: 'texte', valeur: c.identifiant, requis: true },
+                      ...(c.id === moi?.id ? [] : [{ nom: 'role', label: 'Rôle', genre: 'choix' as const, valeur: c.role, options: ROLES.map((r) => ({ valeur: r.id, label: r.label })) }]),
+                    ]} />{' '}
                     <button className="bouton clair" style={{ padding: '4px 10px', minHeight: 32 }} onClick={() => nouveauMotDePasse(c)}>
                       Mot de passe
                     </button>{' '}
