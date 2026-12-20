@@ -10,7 +10,10 @@ import { CATEGORIES as CAISSE, Mouvement, rapportCaisse } from '../caisse/caisse
 import { situationLivreur } from '../livreurs/situation';
 import { jourEffectif, jourEffectifEntre, jourEffectifSql } from '../commandes/jour-effectif';
 import { CATEGORIES_DEPENSES } from '../depenses/depenses';
-import { rapportInvestissements } from '../investissements/situation';
+import { rapportInvestissements, situation as situationBailleur } from '../investissements/situation';
+import { DonneesBilan, rapportBilan } from '../bilan/bilan';
+import { situationFournisseur } from '../fournisseurs/situation';
+import { coutUnitaire } from './marge';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
@@ -26,7 +29,7 @@ const MODES: Record<string, string> = {
   wave: 'Wave',
   credit: 'Crédit',
 };
-const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock', 'investissements'] as const;
+const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges', 'clients', 'depenses', 'stock', 'investissements', 'bilan'] as const;
 /** Un impayé est « en retard » après ce nombre de jours. */
 export const JOURS_RETARD = 7;
 type TypeRapport = (typeof TYPES)[number];
@@ -87,6 +90,8 @@ export class RapportsService {
         return this.caisse(p.du, p.au);
       case 'investissements':
         return this.investissements(p.du, p.au);
+      case 'bilan':
+        return this.bilan(p.du, p.au);
     }
   }
 
@@ -109,6 +114,93 @@ export class RapportsService {
       du,
       au,
     );
+  }
+
+  /** Bilan (compte de résultat) : ventes, achats aux fournisseurs, pertes, dépenses, résultat, et ce que la ferme a et doit. */
+  async bilan(du: string, au: string): Promise<Rapport> {
+    return rapportBilan(await this.donneesBilan(du, au), du, au);
+  }
+
+  async donneesBilan(du: string, au: string): Promise<DonneesBilan> {
+    const tz = this.tz;
+    const decal = (d: Date) => new Date(d.getTime() - decalageMs(tz, d));
+    const [debut, fin] = [decal(new Date(`${du}T00:00:00Z`)), decal(new Date(`${decalerJour(au, 1)}T00:00:00Z`))];
+    const [lignes, listeProduits, tousLots, listePertes, listeDepenses, listeFournisseurs, paiements, pertesParLot, caisse, invs, impayes] = await Promise.all([
+      this.db
+        .select({
+          produitId: lignesCommande.produitId,
+          jour: jourEffectifSql(tz),
+          quantite: lignesCommande.quantite,
+          prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa,
+          coutUnitaireFcfa: lignesCommande.coutUnitaireFcfa,
+        })
+        .from(lignesCommande)
+        .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
+        .where(and(eq(commandes.statut, 'livree'), jourEffectifEntre(tz, du, au))),
+      this.db.select().from(produits),
+      this.db.select().from(lots),
+      this.db.select().from(pertes).where(and(gte(pertes.creeLe, debut), lt(pertes.creeLe, fin))),
+      this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au))),
+      this.db.select({ id: fournisseurs.id, nom: fournisseurs.nom }).from(fournisseurs),
+      this.db.select().from(paiementsFournisseurs),
+      this.db
+        .select({ lotId: pertes.lotId, unites: sql<number>`sum(ceil(${pertes.quantite}::numeric / ${produits.piecesParUnite}))::int` })
+        .from(pertes)
+        .innerJoin(produits, eq(produits.id, pertes.produitId))
+        .groupBy(pertes.lotId),
+      this.mouvementsCaisse('1900-01-01', au),
+      this.db.select().from(investissements).where(lte(investissements.jour, au)),
+      this.tousLesImpayes(),
+    ]);
+    const nomProduit = new Map(listeProduits.map((p) => [p.id, `${p.nom} · ${p.format}`]));
+    // Prix d'achat moyen : lots de la période (et du mois d'avant), sinon tous les lots.
+    const lotsPeriode = tousLots.filter((l) => l.collecteLe >= decal(new Date(`${ajouterJours(du, -30)}T00:00:00Z`)) && l.collecteLe < fin);
+    const achat = (l: typeof tousLots) => l.map((x) => ({ produitId: x.produitId, quantite: x.quantiteInitiale, prixAchatFcfa: x.prixAchatFcfa }));
+    const moy = new Map([...moyennesAchat(achat(tousLots)), ...moyennesAchat(achat(lotsPeriode))]);
+    const perdusLot = new Map(pertesParLot.filter((p) => p.lotId != null).map((p) => [p.lotId!, p.unites]));
+    const RAISONS: Record<string, string> = { casse: 'cassé', perime: 'périmé', tourne: 'tourné', autre: 'autre' };
+
+    const listeF = listeFournisseurs.map((f) => {
+      const ls = tousLots.filter((l) => l.fournisseurId === f.id);
+      const ps = paiements.filter((p) => p.fournisseurId === f.id);
+      return {
+        nom: f.nom,
+        livreFcfa: somme(ls.filter((l) => l.collecteLe >= debut && l.collecteLe < fin), (l) => l.quantiteInitiale * (l.prixAchatFcfa ?? 0)),
+        payeFcfa: somme(ps.filter((p) => p.payeLe >= du && p.payeLe <= au), (p) => p.montantFcfa),
+        resteFcfa: situationFournisseur(
+          ls.map((l) => ({ ...l, perduUnites: perdusLot.get(l.id) ?? 0 })),
+          ps.map((p) => p.montantFcfa),
+        ).resteAPayerFcfa,
+      };
+    });
+
+    return {
+      ventes: lignes.map((l) => {
+        const c = coutUnitaire(l, moy);
+        return {
+          jour: l.jour,
+          produit: nomProduit.get(l.produitId) ?? '?',
+          quantite: l.quantite,
+          ventesFcfa: l.quantite * l.prixUnitaireFcfa,
+          coutFcfa: c == null ? null : l.quantite * c,
+        };
+      }),
+      pertes: listePertes.map((p) => ({
+        jour: jourActuel(tz, p.creeLe),
+        produit: nomProduit.get(p.produitId) ?? '?',
+        raison: RAISONS[p.raison] ?? p.raison,
+        quantite: p.quantite,
+        coutFcfa: p.coutFcfa,
+      })),
+      depenses: listeDepenses.map((x) => ({ jour: x.jour, categorie: (CATEGORIES_DEPENSES[x.categorie] ?? x.categorie).split(' (')[0], montantFcfa: x.montantFcfa })),
+      fournisseurs: listeF,
+      situation: {
+        caisseFcfa: somme(caisse, (m) => (m.sens === 'entree' ? m.montantFcfa : -m.montantFcfa)),
+        impayesClientsFcfa: somme(impayes, (i) => i.montantFcfa),
+        detteFournisseursFcfa: somme(listeF, (f) => Math.max(0, f.resteFcfa)),
+        detteBailleurFcfa: situationBailleur(invs).resteFcfa,
+      },
+    };
   }
 
   async mouvementsCaisse(du: string, au: string): Promise<Mouvement[]> {
@@ -1089,6 +1181,7 @@ const ecartJours = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:
 function verifierAcces(req: unknown, type: string) {
   if (type === 'caisse' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('La caisse est réservée aux administrateurs');
   if (type === 'investissements' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('Les investissements sont réservés aux administrateurs');
+  if (type === 'bilan' && utilisateurDe(req).role !== 'admin') throw new ForbiddenException('Le bilan est réservé aux administrateurs');
 }
 
 type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };
