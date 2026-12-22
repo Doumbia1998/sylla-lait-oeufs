@@ -2,21 +2,70 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pas de connexion · Sylla Ferme</title>
+<title>Connexion… · Sylla Ferme</title>
 <style>
   body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#FFFDF6;color:#1B3A8C;text-align:center;padding:24px;box-sizing:border-box}
-  img{width:96px;height:96px;border-radius:22px}
+  svg{width:96px;height:96px}
   h1{font-size:1.4rem;margin:20px 0 8px}
   p{color:#444;margin:0 0 20px;line-height:1.5}
-  button{background:#1B3A8C;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:1rem}
+  a{color:#1B3A8C;font-weight:600}
+  button{background:#1B3A8C;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:1rem;min-height:44px}
+  button:disabled{opacity:.6}
+  #etat{font-size:.9rem;margin:16px 0 0;min-height:1.5em}
 </style>
 </head>
 <body>
 <main>
-  <img src="/icones/icone-ferme-192.png" alt="">
-  <h1>Pas de connexion internet</h1>
-  <p>Vérifiez votre connexion, puis réessayez.<br>Vous pouvez aussi commander sur WhatsApp : 77 77 72 70.</p>
-  <button onclick="location.reload()">Réessayer</button>
+  <!-- Logo dans la page : il s'affiche même sans réseau. -->
+  <svg viewBox="0 0 512 512" aria-hidden="true"><rect width="512" height="512" rx="112" fill="#1e3a8a"/><path d="M176 136h112v32q56 32 56 88v168q0 32-32 32h-160q-32 0-32-32v-168q0-56 56-88z" fill="#fff"/><rect x="168" y="88" width="128" height="48" rx="12" fill="#93c5fd"/><ellipse cx="352" cy="376" rx="72" ry="92" fill="#fde68a" stroke="#1e3a8a" stroke-width="18"/></svg>
+  <h1 id="titre">Le site ne répond pas</h1>
+  <p><span id="conseil">Le réseau est peut-être lent ou coupé.</span><br>Vous pouvez aussi commander sur WhatsApp : <a href="https://wa.me/22377777270">77 77 72 70</a>.</p>
+  <button id="bouton" type="button">Réessayer</button>
+  <p id="etat" role="status"></p>
 </main>
+<script>
+  // La page réessaie toute seule et revient dès que le site répond.
+  var bouton = document.getElementById('bouton'), etat = document.getElementById('etat');
+  var enCours = false, attente = 4, minuteur;
+  function textes() {
+    var coupe = navigator.onLine === false;
+    document.getElementById('titre').textContent = coupe ? 'Pas de connexion internet' : 'Le site ne répond pas';
+    document.getElementById('conseil').textContent = coupe
+      ? 'Activez le wifi ou les données mobiles.'
+      : 'Votre téléphone est connecté, mais le site ne répond pas. Essayez de changer de réseau (wifi ou données mobiles).';
+  }
+  function plusTard() {
+    clearTimeout(minuteur);
+    etat.textContent = 'Nouvel essai automatique dans ' + attente + ' secondes.';
+    minuteur = setTimeout(essayer, attente * 1000);
+    attente = Math.min(attente * 2, 30);
+  }
+  function essayer() {
+    if (enCours) return;
+    enCours = true;
+    clearTimeout(minuteur);
+    textes();
+    bouton.disabled = true;
+    bouton.textContent = 'Connexion…';
+    etat.textContent = '';
+    var stop = new AbortController();
+    var limite = setTimeout(function () { stop.abort(); }, 10000);
+    fetch('/api/sante', { cache: 'no-store', signal: stop.signal })
+      .then(function (r) { if (!r.ok) throw 0; location.reload(); })
+      .catch(function () {
+        enCours = false;
+        bouton.disabled = false;
+        bouton.textContent = 'Réessayer';
+        textes();
+        plusTard();
+      })
+      .finally(function () { clearTimeout(limite); });
+  }
+  bouton.addEventListener('click', function () { attente = 4; essayer(); });
+  addEventListener('online', essayer);
+  addEventListener('offline', textes);
+  textes();
+  plusTard();
+</script>
 </body>
 </html>

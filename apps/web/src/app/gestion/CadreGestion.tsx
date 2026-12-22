@@ -18,6 +18,7 @@ const MENU = [
   { href: '/gestion/caisse?op=client', label: '⬇ Encaisser un client', admin: true, sous: true },
   { href: '/gestion/caisse?op=fournisseur', label: '⬆ Payer un fournisseur', admin: true, sous: true },
   { href: '/gestion/rapports', label: 'Rapports (PDF)' },
+  { href: '/gestion/marges', label: 'Marges bénéficiaires', admin: true },
   { href: '/gestion/bilan', label: 'Bilan de l’année', admin: true },
   { href: '/gestion/livreurs', label: 'Livreurs' },
   { href: '/gestion/grands-clients', label: 'Grands clients' },

@@ -1,0 +1,55 @@
+.periode[aria-pressed='true'] { background: var(--bleu) !important; color: #fff !important; border-color: var(--bleu) !important; }
+.vert { color: var(--vert); }
+.rouge { color: var(--rouge); }
+
+.global { display: grid; grid-template-columns: 1fr 1.2fr; gap: 14px; margin-bottom: 18px; }
+.obtenue {
+  display: grid; align-content: center; gap: 6px; padding: 22px; border-radius: 16px; color: #fff;
+  background: linear-gradient(135deg, #2f7d32 0%, #1f5c25 100%);
+}
+.obtenue.negative { background: linear-gradient(135deg, #c62828 0%, #951b1b 100%); }
+.obtenue strong { font-size: clamp(1.9rem, 7vw, 2.6rem); line-height: 1.1; }
+.calcul { margin: 0; padding: 10px 16px; background: #fff; border: 1px solid var(--bord); border-radius: 16px; }
+.calcul > div, .details dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; }
+.calcul dt, .details dt { min-width: 0; }
+.calcul dd, .details dd { margin: 0; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.somme { border-top: 1px solid var(--bord); font-weight: 700; }
+
+.alerte { background: #fff7e0; border: 1px solid #efd9a0; border-radius: 12px; padding: 12px 14px; margin: 0 0 18px; }
+
+.articles { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 12px; }
+.articles > li { display: grid; gap: 10px; justify-items: start; }
+.articles > li > div { width: 100%; }
+.entete { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.gain { text-align: right; flex: none; }
+.gain small { display: block; color: var(--texte-doux); }
+.gain strong { font-size: 1.25rem; white-space: nowrap; }
+.part { display: flex; align-items: center; gap: 10px; }
+.part small { color: var(--texte-doux); white-space: nowrap; }
+.barre { flex: 1; height: 8px; border-radius: 99px; background: #ece8db; overflow: hidden; }
+.barre span { display: block; height: 100%; border-radius: 99px; background: var(--vert); }
+.details { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.details dl { margin: 0; padding: 6px 12px; border-radius: 12px; background: #f8f6ef; }
+.details .titre { font-size: 0.88em; color: var(--texte-doux); font-weight: 600; }
+@media (max-width: 760px) {
+  .global, .details { grid-template-columns: 1fr; }
+  .calcul > div, .details dl > div { padding: 6px 0; }
+}
+
+.annee { margin-bottom: 14px; }
+.annee h2, .annee p { margin: 0; }
+.annee p { margin: 2px 0 10px; font-size: 0.9em; }
+.enteteAnnee { display: flex; justify-content: space-between; align-items: center; }
+.enteteAnnee button { width: 44px; height: 44px; margin-left: 6px; border: 1px solid var(--bord); border-radius: 10px; background: #fff; color: var(--bleu); font-size: 1.4rem; cursor: pointer; }
+.enteteAnnee button:disabled { opacity: 0.35; cursor: default; }
+.mois { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 8px; min-height: 58px; }
+.mois button { display: grid; gap: 2px; text-align: left; padding: 9px 12px; border: 1px solid var(--bord); border-radius: 12px; background: #fff; font: inherit; color: var(--texte); cursor: pointer; }
+.mois button span { font-size: 0.88em; color: var(--texte-doux); text-transform: capitalize; }
+.mois button strong { white-space: nowrap; }
+.mois button:disabled { opacity: 0.5; cursor: default; }
+.mois button[aria-pressed='true'] { border-color: var(--bleu); background: var(--bleu-clair); box-shadow: inset 0 0 0 1px var(--bleu); }
+.parPeriode { width: 100%; }
+.parPeriode summary { cursor: pointer; color: var(--bleu); font-weight: 600; padding: 6px 0; }
+.parPeriode dl { margin: 0; }
+.parPeriode dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--bord); }
+.parPeriode dd { margin: 0; white-space: nowrap; font-weight: 600; }
