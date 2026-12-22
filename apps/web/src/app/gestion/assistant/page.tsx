@@ -105,7 +105,7 @@ export default function Assistant() {
   const fin = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  const [voix, setVoix] = useState<Voix>('homme1');
+  const [voix, setVoix] = useState<Voix>('femme1');
   const [choix, setChoix] = useState<Choix>('auto');
   const [du, setDu] = useState(aujourdhui);
   const [au, setAu] = useState(aujourdhui);
