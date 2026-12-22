@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { estInstallee, estIos } from '@/lib/appareil';
+import { BoutonInstaller } from './BoutonInstaller';
 
 function cleEnOctets(base64: string) {
   const b = (base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -15,12 +17,10 @@ export function BoutonAlerte({ produitId, nom, compact }: { produitId: number; n
   async function activer() {
     setEtat('encours');
     try {
-      const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent);
-      const installee = window.matchMedia('(display-mode: standalone)').matches;
       if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
         throw new Error(
-          iphone && !installee
-            ? "Sur iPhone : ajoutez d'abord le site à l'écran d'accueil (Partager → Sur l'écran d'accueil), puis réessayez."
+          estIos() && !estInstallee()
+            ? "Sur iPhone et iPad : installez d'abord l'application, ouvrez-la, puis réessayez."
             : 'Ce téléphone ne permet pas les alertes. Écrivez-nous sur WhatsApp.',
         );
       }
@@ -50,6 +50,7 @@ export function BoutonAlerte({ produitId, nom, compact }: { produitId: number; n
         🔔 {etat === 'encours' ? 'Un instant…' : 'Me prévenir'}
       </button>
       {etat === 'erreur' && <small className="erreur" role="alert">{message}</small>}
+      {etat === 'erreur' && <BoutonInstaller />}
     </span>
   );
 }

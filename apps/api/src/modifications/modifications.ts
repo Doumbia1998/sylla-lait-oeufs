@@ -56,6 +56,8 @@ const identifiant = z
 // --- Ce que l'on peut corriger, type par type -------------------------------
 export const SCHEMAS = {
   commande: z.object({
+    /** Ventes sur place seulement. */
+    livreurId: z.number().int().positive().nullable().optional(),
     dateLivraison: jour.optional(),
     adresse: texte(300),
     note: texte(500),
@@ -213,6 +215,11 @@ export class ModificationsService {
     if (!c) throw new NotFoundException('Commande introuvable');
     const { lignes: nouvelles, clientNom, clientQuartier, zoneId, fraisLivraisonFcfa, ...reste } = d;
     const champs: Partial<typeof commandes.$inferInsert> = envoyes(reste);
+    if (d.livreurId !== undefined && d.livreurId !== c.livreurId) {
+      // Pour une commande, le livreur se choisit dans « Commandes » : il y est prévenu.
+      if (!c.venteDirecte) throw new BadRequestException('Le livreur d’une commande se choisit dans « Commandes ».');
+      if (d.livreurId !== null && !(await tx.select({ id: livreurs.id }).from(livreurs).where(eq(livreurs.id, d.livreurId))).length) throw new NotFoundException('Livreur introuvable');
+    }
 
     if (nouvelles) {
       const actuelles = await tx.select().from(lignesCommande).where(eq(lignesCommande.commandeId, id));
@@ -249,8 +256,8 @@ export class ModificationsService {
     if (fraisLivraisonFcfa !== undefined) champs.fraisLivraisonFcfa = fraisLivraisonFcfa;
 
     const [cl] = await tx.select({ telephone: clients.telephone }).from(clients).where(eq(clients.id, c.clientId));
-    if (cl?.telephone === TELEPHONE_DIVERS) {
-      // Le nom d'un client divers est noté sur la vente, pas sur la fiche commune « Client divers ».
+    if (cl?.telephone === TELEPHONE_DIVERS || c.acheteurNom !== null) {
+      // Le nom donné à la vente est noté sur la vente : la fiche du client ne change pas.
       if (clientNom !== undefined) champs.acheteurNom = clientNom;
     } else if (clientNom !== undefined || clientQuartier !== undefined) {
       await tx

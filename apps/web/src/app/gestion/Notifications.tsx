@@ -12,7 +12,7 @@ import styles from './gestion.module.css';
 
 const AIDE: Partial<Record<EtatNotifications, string>> = {
   'iphone-a-installer':
-    "Sur iPhone : touchez Partager puis « Sur l'écran d'accueil », ouvrez l'application installée, puis activez les notifications ici (iOS 16.4 ou plus récent).",
+    "Sur iPhone et iPad : touchez Partager puis « Sur l'écran d'accueil », ouvrez l'application installée, puis activez les notifications ici (iOS 16.4 ou plus récent).",
   refuse: 'Les notifications sont bloquées. Autorisez-les dans les réglages du site ou de l’application, puis revenez ici.',
   'non-supporte': 'Ce navigateur ne reçoit pas les notifications. Utilisez Chrome sur Android ou l’application installée sur iPhone.',
 };

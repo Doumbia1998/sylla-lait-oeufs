@@ -62,7 +62,7 @@ main > section { margin-bottom: 48px; }
 .installer-app {
   position: fixed;
   left: 50%;
-  bottom: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
   z-index: 50;
   display: flex;
@@ -89,6 +89,29 @@ main > section { margin-bottom: 48px; }
   font-size: 1.2rem;
   opacity: 0.8;
 }
+
+/* Bouton dans une page : visible seulement si l'appareil peut installer l'application */
+.bouton-installer { display: none; }
+[data-installable] .bouton-installer { display: inline-flex; }
+
+/* Étapes d'installation sur iPhone et iPad */
+.etapes-iphone {
+  width: min(460px, calc(100vw - 24px)); max-width: none; margin: auto auto 12px; padding: 0; border: 0; border-radius: 20px;
+  color: var(--texte); box-shadow: 0 12px 40px rgb(0 0 0 / 0.35); max-height: calc(100dvh - 24px); overflow-y: auto;
+}
+.etapes-iphone::backdrop { background: rgb(15 23 42 / 0.55); }
+.etapes-iphone > div { display: grid; gap: 14px; padding: 20px; }
+.etapes-iphone header { display: flex; align-items: center; gap: 14px; }
+.etapes-iphone header img { border-radius: 13px; }
+.etapes-iphone h2, .etapes-iphone p { margin: 0; }
+.etapes-iphone h2 { font-size: 1.25rem; }
+.etapes-iphone ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.etapes-iphone li { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px; background: var(--bleu-clair); border-radius: 12px; }
+.etapes-iphone .numero { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--bleu); color: #fff; font-weight: 700; }
+.etapes-iphone .icone { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: #fff; color: #007aff; }
+.etapes-iphone details p { margin: 8px 0; }
+.etapes-iphone summary { cursor: pointer; padding: 8px 0; color: var(--bleu); }
+@media (min-width: 700px) { .etapes-iphone { margin: auto; } }
 
 /* ---- Téléphone : tableaux en cartes ---- */
 @media (max-width: 640px) {

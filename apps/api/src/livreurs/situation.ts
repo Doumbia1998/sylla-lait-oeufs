@@ -9,15 +9,18 @@ export type CourseLivreur = {
   fraisLivraisonFcfa: number;
   encaisseFcfa: number | null;
   payeeALaLivraison?: boolean;
+  venteDirecte?: boolean;
 };
 
 /**
  * Ce que le livreur doit encaisser pour la ferme à la livraison :
  * - les produits, sauf si c'est déjà payé ou à crédit (grand client) ;
  * - les frais de livraison seulement s'il est livreur de la ferme
- *   (un livreur externe garde ses frais, payés par le client).
+ *   (un livreur externe garde ses frais, payés par le client) ;
+ * - rien pour une vente du menu « Vente » : la ferme reçoit l'argent elle-même.
  */
 export function aEncaisser(c: CourseLivreur, type: TypeLivreur): number {
+  if (c.venteDirecte) return 0;
   const dejaPaye = c.statutPaiement === 'paye' && !c.payeeALaLivraison;
   const produits = dejaPaye || c.modePaiement === 'credit' ? 0 : c.totalFcfa;
   return produits + (type === 'ferme' ? c.fraisLivraisonFcfa : 0);

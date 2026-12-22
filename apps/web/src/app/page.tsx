@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Apparition } from '@/components/Apparition';
 import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
+import { BoutonInstaller } from '@/components/BoutonInstaller';
 import { Diaporama } from '@/components/Diaporama';
 import { MotoLivraison } from '@/components/MotoLivraison';
 import { chargerCatalogue, chargerZones } from '@/lib/catalogue';
@@ -54,6 +55,7 @@ export default async function Vitrine() {
             <div className={styles.actions}>
               <Link className="bouton" href="/commander">Commander</Link>
               <a className="bouton vert" href={lienWhatsapp(wa1)}>WhatsApp {wa1}</a>
+              <BoutonInstaller />
             </div>
           </div>
           <div className={styles.motoImage}>

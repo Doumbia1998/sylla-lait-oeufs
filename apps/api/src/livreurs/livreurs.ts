@@ -301,7 +301,7 @@ export class LivreursService {
       livraisons: liste.map(({ c, client, zone }) => ({
         id: c.id,
         statut: c.statut,
-        client,
+        client: { ...client, nom: c.acheteurNom ?? client.nom },
         quartier: zone ?? client.quartier,
         adresse: c.adresse,
         note: c.note,

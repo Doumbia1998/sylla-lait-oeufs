@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
 import { dateFr } from '@/lib/compte';
@@ -13,6 +14,7 @@ import { useMiseAJourAuto } from '../Cloche';
 import css from './vente.module.css';
 
 type Client = { id: number; nom: string; telephone: string; quartier: string | null; grandClient: boolean; doitFcfa: number; creditDisponibleFcfa: number | null };
+type Livreur = { id: number; nom: string; actif: boolean };
 type Paiement = 'especes' | 'orange_money' | 'moov_money' | 'wave' | 'plus_tard';
 type Vente = {
   id: number;
@@ -25,6 +27,10 @@ type Vente = {
   payeLe: string | null;
   creeLe: string;
   par: string | null;
+  livreurId: number | null;
+  livreur: string | null;
+  factureUrl: string;
+  whatsappUrl: string | null;
   lignes: { id: number; nom: string; format: string; quantite: number; prixUnitaireFcfa: number }[];
 };
 type Liste = { jour: string; ventes: Vente[]; impayees: Vente[] };
@@ -42,7 +48,7 @@ const chiffres = (v: string) => v.replace(/\D/g, '');
 /** 8 chiffres, sans +223 ni espaces. */
 const numero = (v: string) => v.replace(/[\s.-]/g, '').replace(/^\+223/, '');
 
-function champsVente(v: Vente): Champ[] {
+function champsVente(v: Vente, livreurs: Livreur[]): Champ[] {
   return [
     { nom: 'clientNom', label: 'Nom du client', genre: 'texte', valeur: v.client, requis: true },
     {
@@ -56,6 +62,15 @@ function champsVente(v: Vente): Champ[] {
     ...(v.statutPaiement === 'paye'
       ? [{ nom: 'modePaiement', label: 'Payé en', genre: 'choix', valeur: v.modePaiement, options: MODES.map((m) => ({ valeur: m.id, label: m.label })) } as Champ]
       : []),
+    ...(livreurs.length
+      ? [{
+          nom: 'livreurId',
+          label: 'Livreur',
+          genre: 'choix',
+          valeur: v.livreurId,
+          options: [{ valeur: null, label: 'Sans livreur' }, ...livreurs.filter((l) => l.actif || l.id === v.livreurId).map((l) => ({ valeur: l.id, label: l.nom }))],
+        } as Champ]
+      : []),
   ];
 }
 
@@ -65,6 +80,8 @@ export default function PageVente() {
   useEffect(() => setAdmin(utilisateurConnecte()?.role === 'admin'), []);
   const [produits, setProduits] = useState<Produit[] | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
+  const [livreurs, setLivreurs] = useState<Livreur[]>([]);
+  const [livreurId, setLivreurId] = useState<number | null>(null);
   const [divers, setDivers] = useState(true);
   const [nom, setNom] = useState('');
   const [tel, setTel] = useState('');
@@ -75,7 +92,8 @@ export default function PageVente() {
   const [paiement, setPaiement] = useState<Paiement>('especes');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [fait, setFait] = useState<string | null>(null);
+  const [fait, setFait] = useState<{ texte: string; factureUrl?: string; whatsappUrl?: string | null } | null>(null);
+  const [envoyer, setEnvoyer] = useState(true);
   const [jour, setJour] = useState(aujourdhui);
   const [liste, setListe] = useState<Liste | null>(null);
   const haut = useRef<HTMLHeadingElement>(null);
@@ -83,6 +101,7 @@ export default function PageVente() {
   const charger = useCallback(() => {
     apiGestion<Produit[]>('/produits').then(setProduits).catch((e) => setErreur(e.message));
     apiGestion<Client[]>('/ventes/clients').then(setClients).catch(() => {});
+    apiGestion<Livreur[]>('/livreurs').then(setLivreurs).catch(() => {});
     apiGestion<Liste>(`/ventes?date=${jour}`).then(setListe).catch(() => {});
   }, [jour]);
   useEffect(charger, [charger]);
@@ -115,16 +134,23 @@ export default function PageVente() {
     if (divers && paiement === 'plus_tard' && (!nom.trim() || !tel.trim())) return setErreur('Pour payer plus tard, mettez le nom et le numéro du client.');
     setEnvoi(true);
     try {
-      const r = await apiGestion<{ id: number; totalFcfa: number; client: string }>('/ventes', {
+      const r = await apiGestion<{ id: number; totalFcfa: number; client: string; factureUrl: string; whatsappUrl: string | null }>('/ventes', {
         method: 'POST',
         body: JSON.stringify({
           clientId: client?.id,
           divers: divers ? { nom, telephone: tel } : undefined,
           lignes: panier.map((p) => ({ produitId: p.id, quantite: quantites[p.id], prixUnitaireFcfa: prix[p.id] ? Number(prix[p.id]) : undefined })),
           paiement,
+          livreurId: livreurId ?? undefined,
         }),
       });
-      setFait(`✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa)}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`);
+      setFait({
+        texte: `✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa)}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`,
+        factureUrl: r.factureUrl,
+        whatsappUrl: r.whatsappUrl,
+      });
+      // WhatsApp s'ouvre sur la conversation du client, facture prête. Si le téléphone bloque l'ouverture, le bouton vert reste.
+      if (envoyer && r.whatsappUrl) window.open(r.whatsappUrl, '_blank');
       setNom('');
       setTel('');
       setClientId(null);
@@ -132,6 +158,7 @@ export default function PageVente() {
       setQuantites({});
       setPrix({});
       setPaiement('especes');
+      setLivreurId(null);
       haut.current?.scrollIntoView({ behavior: 'smooth' });
       if (jour !== aujourdhui()) setJour(aujourdhui());
       else charger();
@@ -150,7 +177,7 @@ export default function PageVente() {
     setErreur(null);
     try {
       await apiGestion(`/ventes/${v.id}/payer`, { method: 'POST', body: JSON.stringify({ mode }) });
-      setFait(`✓ ${fcfa(v.totalFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.`);
+      setFait({ texte: `✓ ${fcfa(v.totalFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.` });
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     }
@@ -164,7 +191,7 @@ export default function PageVente() {
           <strong>{v.client}</strong>
           {v.telephone && <> · <a href={`tel:${v.telephone}`}>{telephone(v.telephone)}</a></>}
           <br />
-          <span className="doux">N° {v.id} · {avecDate ? `${dateFr(v.jour)} à ` : ''}{heure(v.creeLe)}{v.par ? ` · ${v.par}` : ''}</span>
+          <span className="doux">N° {v.id} · {avecDate ? `${dateFr(v.jour)} à ` : ''}{heure(v.creeLe)}{v.par ? ` · ${v.par}` : ''}{v.livreur ? ` · Livreur : ${v.livreur}` : ''}</span>
         </span>
         <strong style={{ whiteSpace: 'nowrap' }}>{fcfa(v.totalFcfa)}</strong>
       </div>
@@ -183,7 +210,9 @@ export default function PageVente() {
             </select>
           </>
         )}
-        <BoutonModifier type="commande" id={v.id} libelle={`la vente n° ${v.id}`} champs={champsVente(v)} apres={charger} />
+        {v.whatsappUrl && <a className={css.lienFacture} href={v.whatsappUrl} target="_blank" rel="noreferrer">WhatsApp</a>}
+        <a className={css.lienFacture} href={v.factureUrl} target="_blank" rel="noreferrer">🧾 Facture</a>
+        <BoutonModifier type="commande" id={v.id} libelle={`la vente n° ${v.id}`} champs={champsVente(v, livreurs)} apres={charger} />
         <BoutonSupprimer type="commande" id={v.id} libelle={`la vente n° ${v.id} de ${v.client}`} apres={charger} />
       </div>
     </li>
@@ -193,8 +222,18 @@ export default function PageVente() {
 
   return (
     <>
-      <h1 ref={haut}>Vente</h1>
-      {fait && <p role="status" className={css.fait}>{fait}</p>}
+      <h1 ref={haut} style={{ scrollMarginTop: 80 }}>Vente</h1>
+      {fait && (
+        <div role="status" className={css.fait}>
+          {fait.texte}
+          {fait.factureUrl && (
+            <div className={css.actions} style={{ marginTop: 10 }}>
+              {fait.whatsappUrl && <a className="bouton vert" href={fait.whatsappUrl} target="_blank" rel="noreferrer">Envoyer la facture sur WhatsApp</a>}
+              <a className="bouton clair" href={fait.factureUrl} target="_blank" rel="noreferrer">Voir la facture</a>
+            </div>
+          )}
+        </div>
+      )}
 
       <form onSubmit={vendre}>
         <section className={`carte ${css.etape}`}>
@@ -214,7 +253,7 @@ export default function PageVente() {
                 </label>
               </div>
               {dejaConnu ? (
-                <p className="doux" style={{ margin: 0 }}>Ce numéro est déjà celui de <strong>{dejaConnu.nom}</strong> : la vente ira sur sa fiche.</p>
+                <p className="doux" style={{ margin: 0 }}>Ce numéro est déjà enregistré au nom de <strong>{dejaConnu.nom}</strong> : la vente ira sur cette fiche.{nom.trim() && ' La facture portera le nom que vous avez mis.'}</p>
               ) : (
                 <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>Avec un numéro, le client est enregistré pour la prochaine fois. Sinon, laissez vide.</p>
               )}
@@ -294,7 +333,7 @@ export default function PageVente() {
         </section>
 
         <section className={`carte ${css.etape}`}>
-          <h2>3. Le paiement</h2>
+          <h2>3. Le paiement et le livreur</h2>
           <div className={css.choix}>
             {MODES.map((m) => <button key={m.id} type="button" aria-pressed={paiement === m.id} onClick={() => setPaiement(m.id)}>{m.label}</button>)}
             <button type="button" className={css.tard} aria-pressed={paiement === 'plus_tard'} onClick={() => setPaiement('plus_tard')}>Paie plus tard</button>
@@ -305,6 +344,22 @@ export default function PageVente() {
                 ? `La vente s'ajoute au compte de ${compte.nom}.${compte.creditDisponibleFcfa != null ? ` Crédit encore disponible : ${fcfa(Math.max(0, compte.creditDisponibleFcfa))}.` : ''}`
                 : 'La vente sera dans les impayés. Il faut le nom et le numéro du client.'}
             </p>
+          )}
+          {livreurs.some((l) => l.actif) ? (
+            <label style={{ margin: 0 }}>Livreur (facultatif)
+              <select value={livreurId ?? ''} onChange={(e) => setLivreurId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">Sans livreur</option>
+                {livreurs.filter((l) => l.actif).map((l) => <option key={l.id} value={l.id}>{l.nom}</option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>Pour écrire le nom du livreur sur la facture, ajoutez-le d&apos;abord dans <Link href="/gestion/livreurs">Livreurs</Link>.</p>
+          )}
+          {(divers ? numero(tel) : client) && (
+            <label style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0, fontWeight: 400 }}>
+              <input type="checkbox" checked={envoyer} onChange={(e) => setEnvoyer(e.target.checked)} style={{ width: 22, minHeight: 22, flex: 'none' }} />
+              Envoyer la facture au client sur WhatsApp
+            </label>
           )}
           {erreur && <p className={`erreur ${css.rate}`} role="alert">{erreur}</p>}
         </section>
