@@ -388,7 +388,7 @@ export default function GrandsClients() {
               <input required minLength={2} value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} placeholder="ex. Boutique Kalaban" />
             </label>
             <label style={{ flex: '1 1 140px' }}>Téléphone
-              <input required inputMode="tel" value={nouveau.telephone} onChange={(e) => setNouveau({ ...nouveau, telephone: e.target.value })} placeholder="ex. 76 11 22 33" />
+              <input required inputMode="tel" value={nouveau.telephone} onChange={(e) => setNouveau({ ...nouveau, telephone: e.target.value })} placeholder="Ex. 74 74 57 58" />
             </label>
             <label style={{ flex: '1 1 160px' }}>Quartier
               <input value={nouveau.quartier} onChange={(e) => setNouveau({ ...nouveau, quartier: e.target.value })} />

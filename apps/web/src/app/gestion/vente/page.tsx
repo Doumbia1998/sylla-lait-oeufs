@@ -249,7 +249,7 @@ export default function PageVente() {
                   <input value={nom} onChange={(e) => setNom(e.target.value)} placeholder="ex. Awa" autoComplete="off" />
                 </label>
                 <label>Numéro
-                  <input inputMode="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="ex. 76 11 22 33" autoComplete="off" />
+                  <input inputMode="tel" value={tel} onChange={(e) => setTel(e.target.value)} placeholder="Ex. 74 74 57 58" autoComplete="off" />
                 </label>
               </div>
               {dejaConnu ? (

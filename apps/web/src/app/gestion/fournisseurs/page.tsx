@@ -200,7 +200,7 @@ export default function Fournisseurs() {
           <h2 style={{ margin: 0 }}>Nouveau fournisseur</h2>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             <label style={{ flex: '1 1 200px' }}>Nom<input required minLength={2} value={nouveau.nom} onChange={(e) => setNouveau({ ...nouveau, nom: e.target.value })} placeholder="ex. Ferme de Siby" /></label>
-            <label style={{ flex: '1 1 140px' }}>Téléphone<input required inputMode="tel" value={nouveau.telephone} onChange={(e) => setNouveau({ ...nouveau, telephone: e.target.value })} placeholder="ex. 76 11 22 33" /></label>
+            <label style={{ flex: '1 1 140px' }}>Téléphone<input required inputMode="tel" value={nouveau.telephone} onChange={(e) => setNouveau({ ...nouveau, telephone: e.target.value })} placeholder="Ex. 74 74 57 58" /></label>
             <label style={{ flex: '1 1 160px' }}>Localité<input value={nouveau.localite} onChange={(e) => setNouveau({ ...nouveau, localite: e.target.value })} /></label>
           </div>
           <p className="doux" style={{ margin: 0 }}>Portail (facultatif) : le fournisseur voit ses livraisons et ce que la ferme lui doit.</p>
