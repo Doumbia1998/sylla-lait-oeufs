@@ -1,6 +1,6 @@
 export type Produit = {
   id: number;
-  categorie: 'lait' | 'fene' | 'oeufs';
+  categorie: 'lait' | 'fene' | 'oeufs' | 'autre';
   nom: string;
   format: string;
   prixFcfa: number | null;
@@ -21,4 +21,5 @@ export const CATEGORIES: Record<Produit['categorie'], string> = {
   lait: 'Lait frais',
   fene: 'Fenê (lait caillé)',
   oeufs: 'Œufs',
+  autre: 'Autre',
 };

@@ -3,7 +3,9 @@
 import { BoutonModifier } from '../BoutonModifier';
 import { BoutonSupprimer } from '../BoutonSupprimer';
 import { useCallback, useEffect, useState } from 'react';
-import { apiGestion } from '@/lib/api-gestion';
+import { apiGestion, utilisateurConnecte } from '@/lib/api-gestion';
+import { fcfa } from '@/lib/format';
+import { Article, champsArticle, NouvelArticle } from '../Articles';
 
 type Produit = { id: number; nom: string; format: string; prixFcfa?: number | null };
 type LigneLot = {
@@ -11,6 +13,7 @@ type LigneLot = {
   produit: Produit;
 };
 type Fournisseur = { id: number; nom: string; actif: boolean; derniersPrix: Record<string, number> };
+type Produits = Article[];
 type StockProduit = { produitId: number; nom: string; format: string; quantite: number; seuilAlerte: number };
 
 function uniteDe(p?: Produit) {
@@ -22,7 +25,9 @@ function uniteDe(p?: Produit) {
 }
 
 export default function Stock() {
-  const [produits, setProduits] = useState<Produit[]>([]);
+  const [produits, setProduits] = useState<Produits>([]);
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => setAdmin(utilisateurConnecte()?.role === 'admin'), []);
   const [lots, setLots] = useState<LigneLot[]>([]);
   const [totaux, setTotaux] = useState<StockProduit[]>([]);
   const [produitId, setProduitId] = useState<number>(0);
@@ -37,10 +42,13 @@ export default function Stock() {
   const charger = useCallback(() => {
     apiGestion<LigneLot[]>('/stock/lots').then(setLots).catch((e) => setErreur(e.message));
     apiGestion<StockProduit[]>('/stock/produits').then(setTotaux).catch(() => {});
+    apiGestion<Produits>('/produits/gestion').then((p) => {
+      setProduits(p);
+      setProduitId((id) => (p.some((x) => x.id === id) ? id : (p[0]?.id ?? 0)));
+    }).catch((e) => setErreur(e.message));
   }, []);
 
   useEffect(() => {
-    apiGestion<Produit[]>('/produits/gestion').then((p) => { setProduits(p); setProduitId(p[0]?.id ?? 0); });
     apiGestion<Fournisseur[]>('/fournisseurs').then((f) => setFournisseurs(f.filter((x) => x.actif))).catch(() => {});
     charger();
   }, [charger]);
@@ -128,22 +136,30 @@ export default function Stock() {
           <button className="bouton" style={{ marginTop: 16 }}>Ajouter au stock</button>
         </form>
         <section className="carte">
-          <h2>Stock par produit</h2>
+          <h2>Articles et stock</h2>
           <table>
+            <thead><tr><th>Article</th><th>En stock</th><th>Prix de vente</th>{admin && <th></th>}</tr></thead>
             <tbody>
-              {totaux.map((t) => (
+              {totaux.map((t) => {
+                const p = produits.find((x) => x.id === t.produitId);
+                return (
                 <tr key={t.produitId}>
                   <td>{t.nom} · {t.format}</td>
                   <td>
                     <strong>{t.quantite}</strong>{' '}
                     {t.seuilAlerte > 0 && t.quantite < t.seuilAlerte && <span className="pastille rouge">sous le seuil de {t.seuilAlerte}</span>}
                   </td>
+                  <td>{p?.prixFcfa ? fcfa(p.prixFcfa) : <span className="doux">pas encore fixé</span>}</td>
+                  {admin && <td>{p && <BoutonModifier type="produit" id={p.id} libelle={`l'article ${p.nom} ${p.format}`} apres={charger} champs={champsArticle(p)} />}</td>}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </section>
       </div>
+
+      <div style={{ marginTop: 16 }}><NouvelArticle apres={charger} /></div>
 
       <section className="carte" style={{ marginTop: 16, overflowX: 'auto' }}>
         <h2>Lots en stock</h2>

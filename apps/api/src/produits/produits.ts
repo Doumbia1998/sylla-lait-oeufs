@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   Inject,
@@ -21,7 +22,7 @@ import { disponibilites, verificationStockActive } from '../stock/disponibilite'
 import { produits } from '../db/schema';
 
 const champsProduit = z.object({
-  categorie: z.enum(['lait', 'fene', 'oeufs']),
+  categorie: z.enum(['lait', 'fene', 'oeufs', 'autre']),
   nom: z.string().trim().min(1),
   format: z.string().trim().min(1),
   prixFcfa: z.number().int().positive().nullable(),
@@ -54,7 +55,14 @@ export class ProduitsService {
   }
 
   async creer(d: z.infer<typeof produitSchema>) {
-    const [p] = await this.db.insert(produits).values(d).returning();
+    const tous = await this.db.select({ nom: produits.nom, format: produits.format, ordre: produits.ordre }).from(produits);
+    const simple = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (tous.some((p) => simple(p.nom) === simple(d.nom) && simple(p.format) === simple(d.format))) {
+      throw new ConflictException(`L'article « ${d.nom} ${d.format} » existe déjà`);
+    }
+    // Sans ordre choisi, le nouvel article se met à la fin de la liste.
+    const ordre = d.ordre || Math.max(0, ...tous.map((p) => p.ordre)) + 1;
+    const [p] = await this.db.insert(produits).values({ ...d, ordre }).returning();
     return p;
   }
 

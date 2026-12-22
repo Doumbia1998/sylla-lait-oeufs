@@ -100,6 +100,8 @@ export const SCHEMAS = {
   livreur: z.object({ nom: nom(2, 80).optional(), telephone: telephone.optional(), type: z.enum(['ferme', 'externe']).optional() }),
   fournisseur: z.object({ nom: nom(2, 100).optional(), telephone: telephone.optional(), localite: texte(100) }),
   produit: z.object({
+    categorie: z.enum(['lait', 'fene', 'oeufs', 'autre']).optional(),
+    actif: z.boolean().optional(),
     nom: nom(2, 80).optional(),
     format: z.string().trim().min(1, 'Format obligatoire').max(60).optional(),
     prixFcfa: z.number().int().positive().nullable().optional(),

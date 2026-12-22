@@ -14,7 +14,7 @@ import {
 
 // Tous les montants sont en FCFA, en nombres entiers.
 
-export const categorieProduit = pgEnum('categorie_produit', ['lait', 'fene', 'oeufs']);
+export const categorieProduit = pgEnum('categorie_produit', ['lait', 'fene', 'oeufs', 'autre']);
 export const statutCommande = pgEnum('statut_commande', [
   'a_preparer',
   'en_route',

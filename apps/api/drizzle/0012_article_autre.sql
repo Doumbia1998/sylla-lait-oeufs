@@ -1,0 +1,1 @@
+ALTER TYPE "public"."categorie_produit" ADD VALUE 'autre';
