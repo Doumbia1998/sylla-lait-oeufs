@@ -38,7 +38,7 @@ export const alerteSchema = z.object({
   keys: z.object({ p256dh: z.string().min(1).max(200), auth: z.string().min(1).max(100) }),
 });
 
-const PREFIXE: Record<string, string> = { lait: 'L', fene: 'F', oeufs: 'O' };
+const PREFIXE: Record<string, string> = { lait: 'L', fene: 'F', oeufs: 'O', autre: 'A' };
 
 @Injectable()
 export class StockService {
@@ -96,11 +96,18 @@ export class StockService {
 
   /** Saisir une collecte : crée un lot avec sa date d'expiration. */
   async saisirCollecte(d: z.infer<typeof collecteSchema>) {
-    const [p] = await this.db.select().from(produits).where(eq(produits.id, d.produitId));
+    const lot = await this.creerLot(this.db, d);
+    void this.prevenirRetour(d.produitId);
+    return lot;
+  }
+
+  /** Crée le lot, seul ou dans la transaction d'un achat. */
+  async creerLot(db: Pick<Db, 'select' | 'insert'>, d: z.infer<typeof collecteSchema>) {
+    const [p] = await db.select().from(produits).where(eq(produits.id, d.produitId));
     if (!p) throw new NotFoundException('Produit introuvable');
     let nomFournisseur = d.fournisseur;
     if (d.fournisseurId) {
-      const [f] = await this.db.select().from(fournisseurs).where(eq(fournisseurs.id, d.fournisseurId));
+      const [f] = await db.select().from(fournisseurs).where(eq(fournisseurs.id, d.fournisseurId));
       if (!f) throw new NotFoundException('Fournisseur introuvable');
       nomFournisseur = f.nom;
     }
@@ -110,13 +117,14 @@ export class StockService {
     // Code lisible : L-1216-A, L-1216-B… (lettre = ordre dans la journée)
     const mmjj = collecteLe.toISOString().slice(5, 10).replace('-', '');
     const base = `${PREFIXE[p.categorie]}${p.id}-${mmjj}-`;
-    const [{ n }] = await this.db
-      .select({ n: sql<number>`count(*)::int` })
-      .from(lots)
-      .where(like(lots.code, `${base}%`));
-    const code = base + String.fromCharCode(65 + (n % 26)) + (n >= 26 ? Math.floor(n / 26) : '');
+    // Premier code libre : un lot supprimé dans la journée ne bloque pas les suivants.
+    const pris = new Set((await db.select({ code: lots.code }).from(lots).where(like(lots.code, `${base}%`))).map((l) => l.code));
+    let n = 0;
+    const codeDe = (i: number) => base + String.fromCharCode(65 + (i % 26)) + (i >= 26 ? Math.floor(i / 26) : '');
+    while (pris.has(codeDe(n))) n++;
+    const code = codeDe(n);
 
-    const [lot] = await this.db
+    const [lot] = await db
       .insert(lots)
       .values({
         code,
@@ -130,7 +138,6 @@ export class StockService {
         prixAchatFcfa: d.prixAchatFcfa,
       })
       .returning();
-    void this.prevenirRetour(p.id);
     return lot;
   }
 

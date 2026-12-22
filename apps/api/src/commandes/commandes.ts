@@ -14,7 +14,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, max, sql, SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lte, max, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { Config } from '../config';
@@ -22,9 +22,9 @@ import { jourActuel, lendemain } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, livreurs, lots, produits, versementsLivreurs, zones } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, produits, versementsLivreurs, zones } from '../db/schema';
 import { NotificationsService } from '../notifications/notifications';
-import { disponibilites, messageStockInsuffisant, verificationStockActive } from '../stock/disponibilite';
+import { disponibilites, messageStockInsuffisant, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
 
 const telephone = z
   .string()
@@ -181,7 +181,8 @@ export class CommandesService {
 
   async lister(date?: string) {
     const jour = date ?? jourActuel(this.config.TZ_ENTREPRISE);
-    return this.listerOu(eq(commandes.dateLivraison, jour));
+    // Les ventes sur place ont leur propre liste, dans « Vente ».
+    return this.listerOu(and(eq(commandes.dateLivraison, jour), eq(commandes.venteDirecte, false))!);
   }
 
   /** Nouvelles commandes : pas encore de livreur et pas encore parties, toutes dates confondues. */
@@ -217,7 +218,10 @@ export class CommandesService {
       .select({ n: sql<number>`count(*)::int` })
       .from(commandes)
       .where(and(eq(commandes.statut, 'a_preparer'), isNull(commandes.livreurId)));
-    const [d] = await this.db.select({ d: max(commandes.id), v: version }).from(commandes);
+    const [d] = await this.db
+      // Une vente sur place ne fait pas sonner la cloche.
+      .select({ d: sql<number | null>`max(${commandes.id}) filter (where not ${commandes.venteDirecte})`, v: version })
+      .from(commandes);
     const [vv] = await this.db.select({ v: sql<string>`coalesce(max(${versementsLivreurs.id})::text, '0')` }).from(versementsLivreurs);
     return { nombre: r?.n ?? 0, derniereId: d?.d ?? 0, version: `${d?.v ?? ''}:${vv?.v ?? ''}` };
   }
@@ -272,24 +276,7 @@ export class CommandesService {
       // par les lots qui expirent le plus tôt.
       if (d.statut === 'livree' && avant.statut !== 'livree') {
         const lignes = await tx.select().from(lignesCommande).where(eq(lignesCommande.commandeId, id));
-        for (const l of lignes) {
-          let reste = l.quantite;
-          const dispo = await tx
-            .select()
-            .from(lots)
-            .where(and(eq(lots.produitId, l.produitId), gt(lots.quantiteRestante, 0)))
-            .orderBy(asc(lots.expireLe))
-            .for('update');
-          for (const lot of dispo) {
-            if (reste <= 0) break;
-            const pris = Math.min(reste, lot.quantiteRestante);
-            await tx
-              .update(lots)
-              .set({ quantiteRestante: lot.quantiteRestante - pris })
-              .where(eq(lots.id, lot.id));
-            reste -= pris;
-          }
-        }
+        for (const l of lignes) await sortirDuStock(tx, l.produitId, l.quantite);
       }
       return { avant, apres };
     });

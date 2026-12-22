@@ -23,6 +23,7 @@ import {
 } from '../db/schema';
 import { CATEGORIES_DEPENSES } from '../depenses/depenses';
 import { fcfaTexte } from '../rapports/document';
+import { TELEPHONE_DIVERS } from '../ventes/regles';
 import { coutPerteCorrige, rembourseTropApres, restantApresCorrection, restantApresPerte, totalLignes } from './regles';
 
 type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
@@ -99,6 +100,8 @@ export const SCHEMAS = {
   livreur: z.object({ nom: nom(2, 80).optional(), telephone: telephone.optional(), type: z.enum(['ferme', 'externe']).optional() }),
   fournisseur: z.object({ nom: nom(2, 100).optional(), telephone: telephone.optional(), localite: texte(100) }),
   produit: z.object({
+    categorie: z.enum(['lait', 'fene', 'oeufs', 'autre']).optional(),
+    actif: z.boolean().optional(),
     nom: nom(2, 80).optional(),
     format: z.string().trim().min(1, 'Format obligatoire').max(60).optional(),
     prixFcfa: z.number().int().positive().nullable().optional(),
@@ -218,7 +221,7 @@ export class ModificationsService {
       const quantitesChangent = nouvelles.some((n) => parId.get(n.id)!.quantite !== n.quantite);
       if (quantitesChangent && c.statut === 'livree') {
         throw new BadRequestException(
-          'Cette commande est déjà livrée : ses produits sont sortis du stock. Les prix peuvent changer, pas les quantités. Pour changer les quantités, supprimez-la et refaites-la.',
+          `${c.venteDirecte ? 'Cette vente est déjà faite' : 'Cette commande est déjà livrée'} : ses produits sont sortis du stock. Les prix peuvent changer, pas les quantités. Pour changer les quantités, supprimez-la et refaites-la.`,
         );
       }
       const finales = actuelles.map((l) => {
@@ -245,7 +248,11 @@ export class ModificationsService {
     }
     if (fraisLivraisonFcfa !== undefined) champs.fraisLivraisonFcfa = fraisLivraisonFcfa;
 
-    if (clientNom !== undefined || clientQuartier !== undefined) {
+    const [cl] = await tx.select({ telephone: clients.telephone }).from(clients).where(eq(clients.id, c.clientId));
+    if (cl?.telephone === TELEPHONE_DIVERS) {
+      // Le nom d'un client divers est noté sur la vente, pas sur la fiche commune « Client divers ».
+      if (clientNom !== undefined) champs.acheteurNom = clientNom;
+    } else if (clientNom !== undefined || clientQuartier !== undefined) {
       await tx
         .update(clients)
         .set(envoyes({ nom: clientNom, quartier: clientQuartier }))
@@ -254,7 +261,7 @@ export class ModificationsService {
     if (Object.keys(champs).length) {
       await tx.update(commandes).set({ ...champs, modifieeLe: new Date() }).where(eq(commandes.id, id));
     }
-    return { ok: true, message: `Commande n° ${id} modifiée.` };
+    return { ok: true, message: `${c.venteDirecte ? 'Vente' : 'Commande'} n° ${id} modifiée.` };
   }
 
   private async investissement(tx: Tx, id: number, d: Donnees<'investissement'>) {

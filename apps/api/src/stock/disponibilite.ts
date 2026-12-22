@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
 import { Db } from '../db/client';
 import { commandes, lignesCommande, lots, parametres } from '../db/schema';
 
@@ -48,4 +48,26 @@ export function messageStockInsuffisant(
     .map((d) => (d.reste === 0 ? `« ${d.nom} » est épuisé` : `il ne reste que ${d.reste} « ${d.nom} » (vous en demandez ${d.quantite})`));
   if (manques.length === 0) return null;
   return `Stock insuffisant : ${manques.join(' ; ')}. Réduisez la quantité ou touchez « Me prévenir » pour être averti quand le produit revient.`;
+}
+
+/**
+ * Retire des unités des lots d'un produit, en commençant par ceux qui expirent le plus tôt.
+ * `fraisDabord` : les lots déjà expirés ne servent qu'en dernier (vente sur place : le client repart avec un produit bon).
+ */
+export async function sortirDuStock(tx: Pick<Db, 'select' | 'update'>, produitId: number, quantite: number, fraisDabord = false) {
+  let reste = quantite;
+  const liste = await tx
+    .select()
+    .from(lots)
+    .where(and(eq(lots.produitId, produitId), gt(lots.quantiteRestante, 0)))
+    .orderBy(asc(lots.expireLe))
+    .for('update');
+  const maintenant = new Date();
+  const ordre = fraisDabord ? [...liste.filter((l) => l.expireLe > maintenant), ...liste.filter((l) => l.expireLe <= maintenant)] : liste;
+  for (const lot of ordre) {
+    if (reste <= 0) break;
+    const pris = Math.min(reste, lot.quantiteRestante);
+    await tx.update(lots).set({ quantiteRestante: lot.quantiteRestante - pris }).where(eq(lots.id, lot.id));
+    reste -= pris;
+  }
 }

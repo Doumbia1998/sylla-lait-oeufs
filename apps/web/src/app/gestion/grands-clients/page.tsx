@@ -149,13 +149,15 @@ export default function GrandsClients() {
             quartier: n.quartier || zoneDe(n.zoneId ? Number(n.zoneId) : null)?.nom || undefined,
             zoneId: n.zoneId ? Number(n.zoneId) : null,
             livraisonGratuiteDes: n.gratuiteDes ? Number(n.gratuiteDes) : null,
-            identifiant: n.identifiant,
-            motDePasse: n.motDePasse,
+            identifiant: n.identifiant.trim() || undefined,
+            motDePasse: n.motDePasse || undefined,
             echeance: n.echeance,
             plafondFcfa: n.plafond ? Number(n.plafond) : null,
           }),
         }),
-      `Compte créé. ${n.nom} se connecte sur syllaferme.com/portail avec l'identifiant « ${n.identifiant.trim().toLowerCase()} ».`,
+      n.identifiant.trim()
+        ? `Compte créé. ${n.nom} se connecte sur syllaferme.com/portail avec l'identifiant « ${n.identifiant.trim().toLowerCase()} ».`
+        : `${n.nom} est créé. Vous pouvez déjà lui vendre dans « Vente ».`,
     );
     if (fait) setNouveau({ nom: '', telephone: '', quartier: '', identifiant: '', motDePasse: '', echeance: 'semaine', plafond: '', zoneId: '', gratuiteDes: '' });
   }
@@ -189,7 +191,7 @@ export default function GrandsClients() {
     <>
       <h1>Grands clients</h1>
       <p className="doux">
-        Les grands clients commandent sur leur portail (syllaferme.com/portail) et paient à crédit selon l&apos;accord :
+        Les grands clients achètent sur place (menu « Vente ») ou commandent sur leur portail (syllaferme.com/portail), et paient à crédit selon l&apos;accord :
         chaque jour, chaque semaine ou chaque mois. Enregistrez ici chaque règlement reçu.
       </p>
       {message && <p role="status">{message}</p>}
@@ -218,7 +220,7 @@ export default function GrandsClients() {
             <thead><tr><th>Client</th><th>Doit</th><th>À régler avant le</th><th>Accord</th><th></th></tr></thead>
             <tbody>
               {trouves(liste, cherche).map((x) => (
-                <tr key={x.id} style={{ opacity: x.portailActif ? 1 : 0.6 }}>
+                <tr key={x.id} style={{ opacity: x.portailActif || !x.identifiant ? 1 : 0.6 }}>
                   <td>
                     <strong>{x.nom}</strong><br />
                     <a href={`tel:${x.telephone}`}>{telephone(x.telephone)}</a>
@@ -291,6 +293,14 @@ export default function GrandsClients() {
                   const v = window.prompt('Livraison offerte à partir de combien d\'unités commandées ? (vide = toujours payante)', c.livraisonGratuiteDes ? String(c.livraisonGratuiteDes) : '');
                   if (v !== null) modifier(c, { livraisonGratuiteDes: v.trim() ? Number(entier(v)) : null }, 'Livraison offerte changée.');
                 }}>Livraison offerte</button>
+                {!c.identifiant ? (
+                  <button type="button" className="bouton clair" onClick={() => {
+                    const identifiant = window.prompt(`Identifiant du portail pour ${c.nom} (ex. boutique.kalaban) :`)?.trim();
+                    if (!identifiant) return;
+                    const motDePasse = window.prompt('Mot de passe (8 caractères ou plus) :');
+                    if (motDePasse) modifier(c, { identifiant, motDePasse, portailActif: true }, `Portail ouvert pour ${c.nom}, identifiant « ${identifiant.toLowerCase()} ».`);
+                  }}>Donner l&apos;accès au portail</button>
+                ) : (<>
                 <button type="button" className="bouton clair" onClick={() => {
                   const v = window.prompt(`Nouveau mot de passe du portail pour ${c.nom} (8 caractères ou plus) :`);
                   if (v) modifier(c, { motDePasse: v }, 'Mot de passe changé.');
@@ -298,6 +308,7 @@ export default function GrandsClients() {
                 <button type="button" className="bouton clair" onClick={() => modifier(c, { portailActif: !c.portailActif }, c.portailActif ? 'Portail fermé pour ce client.' : 'Portail ouvert.')}>
                   {c.portailActif ? 'Fermer le portail' : 'Ouvrir le portail'}
                 </button>
+                </>)}
               </div>
             )}
           </form>
@@ -384,12 +395,6 @@ export default function GrandsClients() {
             </label>
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            <label style={{ flex: '1 1 160px' }}>Identifiant du portail
-              <input required value={nouveau.identifiant} onChange={(e) => setNouveau({ ...nouveau, identifiant: e.target.value })} placeholder="ex. boutique.kalaban" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-            </label>
-            <label style={{ flex: '1 1 160px' }}>Mot de passe
-              <input required minLength={8} value={nouveau.motDePasse} onChange={(e) => setNouveau({ ...nouveau, motDePasse: e.target.value })} placeholder="8 caractères ou plus" autoComplete="new-password" />
-            </label>
             <label style={{ flex: '1 1 150px' }}>Paiement
               <select value={nouveau.echeance} onChange={(e) => setNouveau({ ...nouveau, echeance: e.target.value as Echeance })}>
                 {ECHEANCES.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
@@ -410,6 +415,18 @@ export default function GrandsClients() {
               <input inputMode="numeric" value={nouveau.gratuiteDes} onChange={(e) => setNouveau({ ...nouveau, gratuiteDes: entier(e.target.value) })} placeholder="vide = toujours payante" />
             </label>
           </div>
+          <details>
+            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Accès au portail (facultatif)</summary>
+            <p className="doux" style={{ margin: '6px 0 0' }}>Seulement si le client veut commander lui-même sur syllaferme.com/portail. Vous pourrez aussi le faire plus tard.</p>
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              <label style={{ flex: '1 1 160px' }}>Identifiant du portail
+                <input value={nouveau.identifiant} onChange={(e) => setNouveau({ ...nouveau, identifiant: e.target.value })} placeholder="ex. boutique.kalaban" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+              </label>
+              <label style={{ flex: '1 1 160px' }}>Mot de passe
+                <input minLength={8} value={nouveau.motDePasse} onChange={(e) => setNouveau({ ...nouveau, motDePasse: e.target.value })} placeholder="8 caractères ou plus" autoComplete="new-password" />
+              </label>
+            </div>
+          </details>
           <p className="doux" style={{ margin: 0 }}>Les frais de livraison sont payés au livreur à la réception. Ils ne s&apos;ajoutent pas au crédit du client.</p>
           <div><button className="bouton">Créer le grand client</button></div>
         </form>
