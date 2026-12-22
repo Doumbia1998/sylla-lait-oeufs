@@ -80,6 +80,7 @@ fi
 echo "→ Construction de l'application (5 à 10 minutes la première fois)"
 docker compose build api
 docker compose build web
+docker compose build voix
 
 echo "→ Démarrage"
 docker compose up -d --remove-orphans

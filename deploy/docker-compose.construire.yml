@@ -11,3 +11,7 @@ services:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+  voix:
+    image: sylla/voix:local
+    build:
+      context: ../apps/voix

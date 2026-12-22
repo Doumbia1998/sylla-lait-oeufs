@@ -33,11 +33,20 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?manquant dans .env}
       JWT_SECRET: ${JWT_SECRET:?manquant dans .env}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      VOIX_URL: http://voix:3002
       SITE_URL: https://${DOMAINE}
       PORT: 3001
     depends_on:
       postgres: { condition: service_healthy }
     mem_limit: 384m
+    <<: *journaux
+
+  # Voix de l'assistant. Le site fonctionne sans elle (voix du téléphone à la place).
+  voix:
+    image: ${IMAGE_VOIX:-ghcr.io/doumbia1998/sylla-lait-oeufs/voix}:${TAG:-latest}
+    restart: unless-stopped
+    cpu_shares: 512 # le site passe avant la voix
+    mem_limit: 900m
     <<: *journaux
 
   web:

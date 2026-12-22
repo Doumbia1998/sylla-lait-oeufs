@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { apiGestion, jeton } from '@/lib/api-gestion';
+import { choisirVoix, lire, preparerSon, taire, VOIX, Voix, voixChoisie } from '@/lib/voix';
 import { ApercuPdf } from '@/components/ApercuPdf';
 import styles from './assistant.module.css';
 
@@ -78,19 +79,6 @@ function creerReco(): Reco | null {
   return C ? new C() : null;
 }
 
-/** Pour que la voix dise bien « Madame Sylla » et épelle « M B S ». */
-const pourLaVoix = (texte: string) => texte.replace(/^Mme SYLLA MBS/, 'Madame Sylla M B S');
-
-function lire(texte: string) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(pourLaVoix(texte));
-  u.lang = 'fr-FR';
-  const voix = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith('fr'));
-  if (voix) u.voice = voix;
-  window.speechSynthesis.speak(u);
-}
-
 function Vocal({ texte, assistant }: { texte: string; assistant: boolean }) {
   const duree = Math.max(2, Math.round(texte.split(/\s+/).length / 2.6));
   return (
@@ -117,6 +105,7 @@ export default function Assistant() {
   const fin = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const [voix, setVoix] = useState<Voix>('homme1');
   const [choix, setChoix] = useState<Choix>('auto');
   const [du, setDu] = useState(aujourdhui);
   const [au, setAu] = useState(aujourdhui);
@@ -187,6 +176,18 @@ export default function Assistant() {
     if (m === 'pdf' && r.rapport) void ouvrirPdf(r.rapport, id);
   }
 
+  // Voix choisie sur ce téléphone ; la lecture s'arrête quand on quitte l'écran.
+  useEffect(() => {
+    setVoix(voixChoisie());
+    return taire;
+  }, []);
+
+  function changerVoix(v: Voix) {
+    setVoix(v);
+    choisirVoix(v);
+    void lire('Mme SYLLA MBS ! Voici ma voix. Je vous donne les ventes, le stock et les impayés.', v);
+  }
+
   // Ouvert depuis la notification du matin : on affiche le résumé tout de suite.
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('resume') !== '1') return;
@@ -204,6 +205,7 @@ export default function Assistant() {
 
   async function demander(question: string, vocal: boolean) {
     if (!question.trim() || attente) return;
+    if (!vocal) preparerSon(); // au micro, le son est déjà préparé par le toucher
     setErreur(null);
     setMessages((m) => [...m, { id: Date.now(), de: 'moi', texte: question, vocal }]);
     setSaisie('');
@@ -228,6 +230,7 @@ export default function Assistant() {
       setErreur('La dictée vocale ne marche pas sur ce navigateur. Utilisez Chrome, ou écrivez votre question.');
       return;
     }
+    preparerSon();
     r.lang = 'fr-FR';
     r.interimResults = false;
     r.onresult = (e) => {
@@ -278,6 +281,17 @@ export default function Assistant() {
           </span>
         )}
       </div>
+
+      {(mode === 'vocal' || mode === 'les-deux') && (
+        <div className={styles.periode} role="group" aria-label="Voix de l’assistant">
+          <span className="doux">Voix :</span>
+          {VOIX.map((v) => (
+            <button key={v.id} type="button" aria-pressed={voix === v.id} onClick={() => changerVoix(v.id)}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className={styles.fil} aria-live="polite">
         {messages.length === 0 && (

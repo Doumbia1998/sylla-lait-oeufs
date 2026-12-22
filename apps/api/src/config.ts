@@ -11,6 +11,8 @@ const schema = z.object({
   /** Clé Claude pour l'assistant. Sans clé, l'assistant donne des réponses intégrées. */
   ANTHROPIC_API_KEY: z.string().optional().transform((v) => v || undefined),
   ASSISTANT_MODELE: z.string().default('claude-opus-5-5'),
+  /** Service vocal de l'assistant (apps/voix). Sans lui, l'écran utilise la voix du téléphone. */
+  VOIX_URL: z.string().optional().transform((v) => v || undefined),
   /** Adresse du site, envoyée avec les notifications (exigé par Apple et Google). */
   SITE_URL: z.string().url().default('https://syllaferme.com'),
 });
