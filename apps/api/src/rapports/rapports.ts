@@ -959,8 +959,8 @@ export class RapportsService {
         coutLotsFcfa: coutLots.get(p.id) ?? null,
       })),
       ventes: d.ventes,
-      pertes: d.pertes,
-      depensesFcfa: somme(d.depenses, (x) => x.montantFcfa),
+      pertes: d.pertes.map((p) => ({ produitId: p.produitId, jour: jourActuel(this.tz, p.creeLe), coutFcfa: p.coutFcfa })),
+      depenses: d.depenses,
     });
   }
 

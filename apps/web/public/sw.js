@@ -1,10 +1,10 @@
 // Service worker : rend le site installable et affiche une page de secours
 // quand il n'y a pas de réseau. Les données (/api) ne sont jamais mises en cache.
-const CACHE = 'sylla-v5';
+const CACHE = 'sylla-v6';
 const HORS_LIGNE = '/hors-ligne.html';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([HORS_LIGNE, '/icones/icone-ferme-192.png'])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.add(HORS_LIGNE)));
   self.skipWaiting();
 });
 
@@ -15,11 +15,30 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+/** Charge une page. Une coupure courte ne doit pas montrer l'écran de secours : on essaie deux fois. */
+async function charger(req) {
+  for (let essai = 0; essai < 2; essai++) {
+    let minuteur;
+    try {
+      // Sans limite, un réseau bloqué laisse l'application figée sur le logo.
+      const limite = new Promise((_, non) => {
+        minuteur = setTimeout(() => non(new Error('trop long')), 12_000);
+      });
+      return await Promise.race([fetch(req), limite]);
+    } catch {
+      if (essai === 0) await new Promise((ok) => setTimeout(ok, 800));
+    } finally {
+      clearTimeout(minuteur);
+    }
+  }
+  return caches.match(HORS_LIGNE);
+}
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).pathname.startsWith('/api/')) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).catch(() => caches.match(HORS_LIGNE)));
+    e.respondWith(charger(req));
   }
 });
 

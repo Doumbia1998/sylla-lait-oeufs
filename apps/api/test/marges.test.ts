@@ -13,8 +13,8 @@ const donnees = {
     { produitId: 1, jour: '2026-12-03', quantite: 10, ventesFcfa: 2500, coutFcfa: 2000 },
     { produitId: 3, jour: '2026-12-03', quantite: 1, ventesFcfa: 300, coutFcfa: null },
   ],
-  pertes: [{ produitId: 1, coutFcfa: 400 }],
-  depensesFcfa: 600,
+  pertes: [{ produitId: 1, jour: '2026-12-03', coutFcfa: 400 }],
+  depenses: [{ jour: '2026-12-05', montantFcfa: 600 }],
 };
 
 describe('marges', () => {
@@ -22,7 +22,7 @@ describe('marges', () => {
   it('additionne la marge globale sans les ventes au coût inconnu', () => {
     expect(m.global).toMatchObject({ quantite: 26, ventesFcfa: 10800, coutFcfa: 7500, sansCoutFcfa: 300, margeFcfa: 3000, tauxPourcent: 28.6, pertesFcfa: 400, depensesFcfa: 600, beneficeFcfa: 2000 });
     expect(m.articles.reduce((s, a) => s + a.obtenu.margeFcfa, 0)).toBe(m.global.margeFcfa);
-    expect(m.periodes.map((p) => [p.cle, p.margeFcfa])).toEqual([['2026-12-02', 2500], ['2026-12-03', 500]]);
+    expect(m.periodes.map((p) => [p.cle, p.margeFcfa, p.beneficeFcfa])).toEqual([['2026-12-02', 2500, 2500], ['2026-12-03', 500, 100], ['2026-12-05', 0, -600]]);
   });
   it('montre tous les articles en vente, le plus rentable en premier, même sans vente', () => {
     expect(m.articles.map((a) => a.id)).toEqual([1, 2, 3, 4]);
@@ -32,8 +32,11 @@ describe('marges', () => {
   });
   it('passe en mois sur une longue période et fait le PDF', async () => {
     const an = calculerMarges({ ...donnees, du: '2026-01-01' });
-    expect(an.periodes.map((p) => [p.cle, p.margeFcfa])).toEqual([['2026-12', 3000]]);
-    expect(rapportMarges(an).sections[2].lignes[0][0]).toBe('décembre 2026');
+    expect(an.periodes).toHaveLength(12);
+    expect(an.periodes[0]).toMatchObject({ cle: '2026-01', margeFcfa: 0, beneficeFcfa: 0 });
+    expect(an.periodes[11]).toMatchObject({ cle: '2026-12', margeFcfa: 3000, beneficeFcfa: 2000 });
+    expect(an.articles[0].periodes).toMatchObject([{ cle: '2026-12', quantite: 20, margeFcfa: 1500 }]);
+    expect(rapportMarges(an).sections[3].lignes[0]).toEqual(['décembre 2026', 'Article 1 · 1 L', 20, 5500, 4000, 1500]);
     expect((await rapportEnPdf(rapportMarges(m))).subarray(0, 4).toString()).toBe('%PDF');
   });
 });

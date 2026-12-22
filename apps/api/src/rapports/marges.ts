@@ -5,6 +5,7 @@
 // Bénéfice net         : marge obtenue − pertes de produits − dépenses, comme dans le bilan.
 // Les ventes dont le coût est inconnu ne comptent pas dans la marge : elles sont montrées à part.
 
+import { moisEntre } from '../bilan/bilan';
 import { moisTexte } from '../caisse/caisse';
 import { Cellule, Rapport, somme, taux } from './document';
 
@@ -22,7 +23,8 @@ export type ArticleMarge = {
   coutLotsFcfa: number | null;
 };
 export type VenteMarge = { produitId: number; jour: string; quantite: number; ventesFcfa: number; coutFcfa: number | null };
-export type PerteMarge = { produitId: number; coutFcfa: number };
+export type PerteMarge = { produitId: number; jour: string; coutFcfa: number };
+export type DepenseMarge = { jour: string; montantFcfa: number };
 
 function cumul(l: VenteMarge[]) {
   const ventesFcfa = somme(l, (v) => v.ventesFcfa);
@@ -32,12 +34,21 @@ function cumul(l: VenteMarge[]) {
   return { quantite: somme(l, (v) => v.quantite), ventesFcfa, coutFcfa, sansCoutFcfa, margeFcfa, tauxPourcent: taux(margeFcfa, ventesFcfa - sansCoutFcfa) };
 }
 
-/** Jour par jour jusqu'à deux mois, sinon mois par mois. */
-const parMois = (du: string, au: string) => (Date.parse(au) - Date.parse(du)) / 86_400_000 > 62;
+/** Jour par jour jusqu'à un mois, sinon mois par mois. */
+const parMois = (du: string, au: string) => (Date.parse(au) - Date.parse(du)) / 86_400_000 >= 31;
 
-export function calculerMarges(d: { du: string; au: string; articles: ArticleMarge[]; ventes: VenteMarge[]; pertes: PerteMarge[]; depensesFcfa: number }) {
+const grouper = <T>(l: T[], cle: (x: T) => string) => {
+  const m = new Map<string, T[]>();
+  for (const x of l) m.set(cle(x), [...(m.get(cle(x)) ?? []), x]);
+  return [...m].sort((a, b) => a[0].localeCompare(b[0]));
+};
+
+export function calculerMarges(d: { du: string; au: string; articles: ArticleMarge[]; ventes: VenteMarge[]; pertes: PerteMarge[]; depenses: DepenseMarge[] }) {
   const global = cumul(d.ventes);
   const pertesFcfa = somme(d.pertes, (p) => p.coutFcfa);
+  const depensesFcfa = somme(d.depenses, (x) => x.montantFcfa);
+  const mensuel = parMois(d.du, d.au);
+  const cle = (x: { jour: string }) => (mensuel ? x.jour.slice(0, 7) : x.jour);
   const articles = d.articles
     .map(({ coutFicheFcfa, coutLotsFcfa, ...a }) => {
       const cout = coutFicheFcfa > 0 ? coutFicheFcfa : coutLotsFcfa;
@@ -53,6 +64,8 @@ export function calculerMarges(d: { du: string; au: string; articles: ArticleMar
           tauxPourcent: marge == null ? null : taux(marge, a.prixFcfa!),
         },
         obtenu: cumul(d.ventes.filter((v) => v.produitId === a.id)),
+        /** Les mois (ou les jours) où l'article s'est vendu. */
+        periodes: grouper(d.ventes.filter((v) => v.produitId === a.id), cle).map(([c, l]) => ({ cle: c, ...cumul(l) })),
         pertesFcfa: somme(d.pertes.filter((p) => p.produitId === a.id), (p) => p.coutFcfa),
       };
     })
@@ -60,14 +73,20 @@ export function calculerMarges(d: { du: string; au: string; articles: ArticleMar
     .filter((a) => a.actif || a.obtenu.quantite > 0 || a.pertesFcfa > 0)
     .sort((a, b) => b.obtenu.margeFcfa - a.obtenu.margeFcfa || b.obtenu.ventesFcfa - a.obtenu.ventesFcfa);
 
-  const mensuel = parMois(d.du, d.au);
-  const cle = (v: VenteMarge) => (mensuel ? v.jour.slice(0, 7) : v.jour);
-  const periodes = [...new Set(d.ventes.map(cle))].sort().map((c) => ({ cle: c, ...cumul(d.ventes.filter((v) => cle(v) === c)) }));
+  // Tous les mois sont montrés, même sans vente ; pour les jours, seulement ceux où il s'est passé quelque chose.
+  const cles = mensuel ? moisEntre(d.du, d.au) : [...new Set([...d.ventes, ...d.pertes, ...d.depenses].map(cle))].sort();
+  const [v, p, x] = [new Map(grouper(d.ventes, cle)), new Map(grouper(d.pertes, cle)), new Map(grouper(d.depenses, cle))];
+  const periodes = cles.map((c) => {
+    const m = cumul(v.get(c) ?? []);
+    const pertes = somme(p.get(c) ?? [], (y) => y.coutFcfa);
+    const depenses = somme(x.get(c) ?? [], (y) => y.montantFcfa);
+    return { cle: c, ...m, pertesFcfa: pertes, depensesFcfa: depenses, beneficeFcfa: m.margeFcfa - pertes - depenses };
+  });
 
   return {
     du: d.du,
     au: d.au,
-    global: { ...global, pertesFcfa, depensesFcfa: d.depensesFcfa, beneficeFcfa: global.margeFcfa - pertesFcfa - d.depensesFcfa },
+    global: { ...global, pertesFcfa, depensesFcfa, beneficeFcfa: global.margeFcfa - pertesFcfa - depensesFcfa },
     articles,
     parMois: mensuel,
     periodes,
@@ -79,6 +98,7 @@ export function rapportMarges(m: Marges): Rapport {
   const g = m.global;
   const signe = (n: number) => (n >= 0 ? ('vert' as const) : ('rouge' as const));
   const nom = (a: Marges['articles'][number]) => `${a.nom} · ${a.format}`;
+  const periode = (cle: string) => (m.parMois ? moisTexte(`${cle}-01`) : cle);
   const vendus = m.articles.filter((a) => a.obtenu.quantite > 0);
   return {
     titre: 'Rapport des marges',
@@ -137,9 +157,29 @@ export function rapportMarges(m: Marges): Rapport {
           { titre: 'Ventes', type: 'fcfa' },
           { titre: "Coût d'achat", type: 'fcfa' },
           { titre: 'Marge', type: 'fcfa' },
-          { titre: 'Taux', type: 'pourcent' },
+          { titre: 'Pertes', type: 'fcfa' },
+          { titre: 'Dépenses', type: 'fcfa' },
+          { titre: 'Bénéfice net', type: 'fcfa' },
         ],
-        lignes: m.periodes.map((p) => [m.parMois ? moisTexte(`${p.cle}-01`) : p.cle, p.ventesFcfa, p.coutFcfa, p.margeFcfa, p.tauxPourcent]),
+        lignes: m.periodes.map((p) => [periode(p.cle), p.ventesFcfa, p.coutFcfa, p.margeFcfa, p.pertesFcfa, p.depensesFcfa, p.beneficeFcfa]),
+        total: ['Total', g.ventesFcfa, g.coutFcfa, g.margeFcfa, g.pertesFcfa, g.depensesFcfa, g.beneficeFcfa],
+        vide: 'Rien sur cette période.',
+      },
+      {
+        titre: m.parMois ? 'Chaque mois, article par article' : 'Chaque jour, article par article',
+        colonnes: [
+          { titre: m.parMois ? 'Mois' : 'Date', type: m.parMois ? 'texte' : 'date' },
+          { titre: 'Article', type: 'texte' },
+          { titre: 'Vendus', type: 'nombre' },
+          { titre: 'Ventes', type: 'fcfa' },
+          { titre: "Coût d'achat", type: 'fcfa' },
+          { titre: 'Marge', type: 'fcfa' },
+        ],
+        lignes: m.periodes.flatMap((p) =>
+          vendus.flatMap((a) =>
+            a.periodes.filter((x) => x.cle === p.cle).map((x): Cellule[] => [periode(p.cle), `${nom(a)}${x.sansCoutFcfa ? ' (coût inconnu)' : ''}`, x.quantite, x.ventesFcfa, x.coutFcfa, x.margeFcfa]),
+          ),
+        ),
         vide: 'Aucune vente livrée sur cette période.',
       },
     ],
