@@ -7,7 +7,7 @@ import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, lots, produits } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, lots, produits } from '../db/schema';
 import { GrandsClientsService } from '../grands-clients/grands-clients';
 import { fcfaTexte } from '../rapports/document';
 import { disponibilites, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
@@ -48,14 +48,17 @@ export const nouvelleVenteSchema = z.object({
     .min(1, 'Choisissez au moins un produit'),
   /** plus_tard : le client ne paie pas maintenant (compte du grand client, ou impayé). */
   paiement: z.enum(['especes', 'orange_money', 'moov_money', 'wave', 'plus_tard']),
+  /** Livreur qui apporte les produits au client. Absent = le client repart avec. */
+  livreurId: z.number().int().positive().optional(),
 });
 export type NouvelleVente = z.infer<typeof nouvelleVenteSchema>;
 const payerSchema = z.object({ mode: z.enum(['especes', 'orange_money', 'moov_money', 'wave']) });
 
 /**
  * Vente sur place : le client repart avec les produits.
- * Elle est enregistrée comme une commande déjà livrée (sans livreur), donc le stock, la caisse,
+ * Elle est enregistrée comme une commande déjà livrée , donc le stock, la caisse,
  * les impayés, le bilan et les rapports la comptent sans calcul à part.
+ * Un livreur peut y être noté (il est écrit sur la facture) : l'argent, lui, est reçu par la ferme.
  */
 @Injectable()
 export class VentesService {
@@ -109,6 +112,9 @@ export class VentesService {
       if (erreur) throw new BadRequestException(erreur);
     }
 
+    const [livreur] = d.livreurId === undefined ? [] : await this.db.select().from(livreurs).where(and(eq(livreurs.id, d.livreurId), eq(livreurs.actif, true)));
+    if (d.livreurId !== undefined && !livreur) throw new BadRequestException("Ce livreur n'est plus disponible. Rechargez la page.");
+
     return this.db.transaction(async (tx) => {
       const client = await this.trouverClient(tx, d);
       if (plusTard && client.grandClient) {
@@ -137,6 +143,7 @@ export class VentesService {
           clientId: client.id,
           acheteurNom,
           venteDirecte: true,
+          livreurId: livreur?.id,
           statut: 'livree',
           livreeLe: maintenant,
           dateLivraison: this.aujourdhui(),
@@ -155,7 +162,7 @@ export class VentesService {
         totalFcfa,
         client: nom,
         plusTard,
-        ...this.liens({ id: v.id, client: nom, telephone: client.telephone, totalFcfa, paye: !plusTard, lignes: completes }),
+        ...this.liens({ id: v.id, client: nom, telephone: client.telephone, totalFcfa, paye: !plusTard, livreur: livreur?.nom, lignes: completes }),
       };
     });
   }
@@ -182,7 +189,7 @@ export class VentesService {
   }
 
   /** Adresse de la facture (PDF) et lien WhatsApp déjà rempli pour le numéro du client (null sans numéro). */
-  private liens(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; lignes: { nom: string; quantite: number; prixUnitaireFcfa: number }[] }) {
+  private liens(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; livreur?: string | null; lignes: { nom: string; quantite: number; prixUnitaireFcfa: number }[] }) {
     const factureUrl = `${this.config.SITE_URL.replace(/\/$/, '')}/api/recu/${codeRecu(v.id, this.config.JWT_SECRET)}`;
     return { factureUrl, whatsappUrl: v.telephone ? lienWhatsapp({ ...v, factureUrl }) : null };
   }
@@ -192,9 +199,10 @@ export class VentesService {
     const id = idDuRecu(code, this.config.JWT_SECRET);
     const [v] = id
       ? await this.db
-          .select({ c: commandes, nom: clients.nom, telephone: clients.telephone })
+          .select({ c: commandes, nom: clients.nom, telephone: clients.telephone, livreur: livreurs.nom })
           .from(commandes)
           .innerJoin(clients, eq(clients.id, commandes.clientId))
+          .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
           .where(and(eq(commandes.id, id), eq(commandes.venteDirecte, true)))
       : [];
     if (!v) throw new NotFoundException('Facture introuvable');
@@ -210,6 +218,7 @@ export class VentesService {
         date: v.c.creeLe,
         client: v.c.acheteurNom ?? v.nom,
         telephone: v.telephone,
+        livreur: v.livreur,
         totalFcfa: v.c.totalFcfa,
         paiement: v.c.modePaiement === 'credit' ? 'compte' : v.c.statutPaiement === 'paye' ? v.c.modePaiement : 'plus_tard',
         lignes,
@@ -233,8 +242,10 @@ export class VentesService {
       acheteurNom: commandes.acheteurNom,
       clientNom: clients.nom,
       telephone: clients.telephone,
+      livreurId: commandes.livreurId,
+      livreur: livreurs.nom,
     };
-    const base = () => this.db.select(choix).from(commandes).innerJoin(clients, eq(clients.id, commandes.clientId));
+    const base = () => this.db.select(choix).from(commandes).innerJoin(clients, eq(clients.id, commandes.clientId)).leftJoin(livreurs, eq(livreurs.id, commandes.livreurId));
     const [duJour, impayees] = await Promise.all([
       base().where(and(eq(commandes.venteDirecte, true), eq(commandes.dateLivraison, jour))).orderBy(desc(commandes.id)),
       base()

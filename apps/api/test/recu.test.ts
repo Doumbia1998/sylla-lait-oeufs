@@ -17,12 +17,13 @@ describe('lien de la facture', () => {
 
 describe('message WhatsApp', () => {
   it('part au numéro du client avec le détail, le total et le lien', () => {
-    const u = new URL(lienWhatsapp({ id: 12, client: 'Doumbia', telephone: '+22376112233', totalFcfa: 600, paye: true, lignes, factureUrl: 'https://syllaferme.com/api/recu/x' }));
+    const u = new URL(lienWhatsapp({ id: 12, client: 'Doumbia', telephone: '+22376112233', totalFcfa: 600, paye: true, livreur: 'Moussa', lignes, factureUrl: 'https://syllaferme.com/api/recu/x' }));
     expect(u.pathname).toBe('/22376112233');
     const t = u.searchParams.get('text')!;
     expect(t).toContain('Bonjour Doumbia');
     expect(t).toContain('2 × Lait frais Bouteille 500 ml');
     expect(t).toContain('(payé)');
+    expect(t).toContain('Livreur : Moussa');
     expect(t).toContain('https://syllaferme.com/api/recu/x');
   });
 });

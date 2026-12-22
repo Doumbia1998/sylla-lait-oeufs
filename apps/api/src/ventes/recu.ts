@@ -24,7 +24,7 @@ export function idDuRecu(code: string, secret: string): number | null {
 }
 
 /** Lien qui ouvre WhatsApp sur la conversation du client, avec la facture déjà écrite. */
-export function lienWhatsapp(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; lignes: Ligne[]; factureUrl: string }) {
+export function lienWhatsapp(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; livreur?: string | null; lignes: Ligne[]; factureUrl: string }) {
   const texte = [
     `*${FERME.nom}* · Facture n° ${v.id}`,
     `Bonjour ${v.client}, merci pour votre achat !`,
@@ -32,15 +32,27 @@ export function lienWhatsapp(v: { id: number; client: string; telephone: string;
     ...v.lignes.map((l) => `• ${l.quantite} × ${l.nom} : ${fcfaTexte(l.quantite * l.prixUnitaireFcfa)}`),
     '',
     `*Total : ${fcfaTexte(v.totalFcfa)}* (${v.paye ? 'payé' : 'à payer'})`,
+    ...(v.livreur ? [`Livreur : ${v.livreur}`] : []),
     '',
     `Votre facture : ${v.factureUrl}`,
   ].join('\n');
   return `https://wa.me/223${v.telephone.replace(/^\+223/, '')}?text=${encodeURIComponent(texte)}`;
 }
 
+/** Logo de la ferme (la bouteille et l'œuf de l'application), dessiné dans un carré de côté `cote`. */
+function logo(doc: PDFKit.PDFDocument, x: number, y: number, cote: number) {
+  doc.save().translate(x, y).scale(cote / 512);
+  doc.roundedRect(-14, -14, 540, 540, 124).fill('#fff');
+  doc.roundedRect(0, 0, 512, 512, 112).fill('#1e3a8a');
+  doc.path('M176 136 h112 v32 q56 32 56 88 v168 q0 32 -32 32 h-160 q-32 0 -32 -32 v-168 q0 -56 56 -88 z').fill('#fff');
+  doc.roundedRect(168, 88, 128, 48, 12).fill('#93c5fd');
+  doc.ellipse(352, 376, 72, 92).lineWidth(18).fillAndStroke('#fde68a', '#1e3a8a');
+  doc.restore();
+}
+
 /** Facture au format ticket (80 mm de large), facile à lire sur un téléphone et à imprimer. */
 export function recuEnPdf(
-  v: { id: number; date: Date; client: string; telephone: string; totalFcfa: number; paiement: string; lignes: Ligne[] },
+  v: { id: number; date: Date; client: string; telephone: string; totalFcfa: number; paiement: string; livreur?: string | null; lignes: Ligne[] },
   tz = 'Africa/Bamako',
 ): Promise<Buffer> {
   const L = 227;
@@ -58,15 +70,17 @@ export function recuEnPdf(
       doc.text(g, M, y, { width: large - 90 });
       doc.y += 2;
     };
-    doc.rect(0, 0, L, 62).fill('#132b6b');
-    doc.fillColor('#fff').font('Helvetica-Bold').fontSize(15).text(FERME.nom, M, 13, { width: large, align: 'center' });
-    doc.font('Helvetica').fontSize(8).fillColor('#dbe3f7').text(propre(`${FERME.activite}\nTél. ${FERME.telephones}`), M, 33, { width: large, align: 'center' });
-    doc.y = 74;
+    doc.rect(0, 0, L, 116).fill('#132b6b');
+    logo(doc, (L - 46) / 2, 13, 46);
+    doc.fillColor('#fff').font('Helvetica-Bold').fontSize(15).text(FERME.nom, M, 67, { width: large, align: 'center' });
+    doc.font('Helvetica').fontSize(8).fillColor('#dbe3f7').text(propre(`${FERME.activite}\nTél. ${FERME.telephones}`), M, 87, { width: large, align: 'center' });
+    doc.y = 128;
     doc.fillColor('#1a1f2b').font('Helvetica-Bold').fontSize(12).text(`Facture n° ${v.id}`, M, doc.y, { width: large });
     const heure = new Intl.DateTimeFormat('fr-FR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(v.date);
     doc.font('Helvetica').fontSize(9).fillColor('#5a6070').text(`Le ${dateFr(jourActuel(tz, v.date))} à ${heure}`, M, doc.y + 1, { width: large });
     const tel = v.telephone.replace(/^\+223/, '').replace(/(\d{2})(?=\d)/g, '$1 ');
     doc.fillColor('#1a1f2b').text(propre(`Client : ${v.client}${tel ? ` · ${tel}` : ''}`), M, doc.y + 2, { width: large });
+    if (v.livreur) doc.text(propre(`Livreur : ${v.livreur}`), M, doc.y + 2, { width: large });
     doc.y += 7;
     trait();
     for (const l of v.lignes) {

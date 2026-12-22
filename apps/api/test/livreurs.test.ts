@@ -58,4 +58,7 @@ describe('relier un compte livreur', () => {
     expect(memeNom('Seydou  Konaté', 'seydou konate')).toBe(true);
     expect(memeNom('Moussa', 'Moussa Traoré')).toBe(false);
   });
+  it("n'a rien à encaisser sur une vente du menu « Vente »", () => {
+    expect(aEncaisser(course({ venteDirecte: true }), 'ferme')).toBe(0);
+  });
 });
