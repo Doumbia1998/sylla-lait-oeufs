@@ -27,6 +27,11 @@ const questionSchema = z.object({
 /** Rapport lié à une réponse : l'écran propose de l'ouvrir en PDF. */
 export type RapportLie = { type: string; du: string; au: string };
 export type Reponse = { reponse: string; source: 'claude' | 'integree'; rapport?: RapportLie };
+
+/** Chaque réponse de l'assistant commence par ces mots, à l'écran comme à la voix. */
+export const SALUTATION = 'Mme SYLLA MBS !';
+export const saluer = (r: Reponse): Reponse => ({ ...r, reponse: `${SALUTATION} ${r.reponse}` });
+
 type Periode = { du: string; au: string; texte: string; choisie: boolean };
 
 const MOIS = ['janvier', 'fevrier', 'mars', 'avril', 'mai', 'juin', 'juillet', 'aout', 'septembre', 'octobre', 'novembre', 'decembre'];
@@ -93,7 +98,8 @@ Tu réponds à l'équipe de la ferme, en 1 à 5 phrases courtes, comme dans une 
 Réponds dans la langue de la question : en français simple, ou en bamanankan (bambara) si la question est en bamanankan. En bamanankan, garde les chiffres et les noms des produits comme ils sont, et écris les montants en FCFA.
 Tes réponses peuvent être lues à voix haute : pas de tableaux, pas de markdown.
 Tu as des outils pour lire tout le logiciel : ventes, règlements, impayés par client, livreurs (encaissé, versé, frais), marges (avec le bénéfice net après dépenses), clients, fournisseurs, dépenses (charbon, électricité, salaires…), stock restant par produit et lots qui expirent, impayés en retard. Utilise-les dès que la question en a besoin, avec les bonnes dates (aujourd'hui = la date donnée).
-Tu t'appuies uniquement sur ces chiffres. Si un chiffre manque, dis-le simplement. Tu peux donner un conseil court et concret.`;
+Tu t'appuies uniquement sur ces chiffres. Si un chiffre manque, dis-le simplement. Tu peux donner un conseil court et concret.
+Le logiciel ajoute déjà « ${SALUTATION} » au début de ta réponse : ne salue pas, réponds directement.`;
 
 /** Outils que Claude peut appeler pour lire les données de l'application. */
 const OUTILS = [
@@ -449,12 +455,12 @@ export class AssistantController {
   constructor(@Inject(AssistantService) private readonly service: AssistantService) {}
 
   @Post()
-  repondre(@Body(new ZodPipe(questionSchema)) body: z.infer<typeof questionSchema>) {
-    return this.service.repondre(body.question, body.du, body.au);
+  async repondre(@Body(new ZodPipe(questionSchema)) body: z.infer<typeof questionSchema>) {
+    return saluer(await this.service.repondre(body.question, body.du, body.au));
   }
 
   @Get('resume')
-  resume() {
-    return this.service.resumeDuMatin();
+  async resume() {
+    return saluer(await this.service.resumeDuMatin());
   }
 }

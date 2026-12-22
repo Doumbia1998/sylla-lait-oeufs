@@ -78,10 +78,13 @@ function creerReco(): Reco | null {
   return C ? new C() : null;
 }
 
+/** Pour que la voix dise bien « Madame Sylla » et épelle « M B S ». */
+const pourLaVoix = (texte: string) => texte.replace(/^Mme SYLLA MBS/, 'Madame Sylla M B S');
+
 function lire(texte: string) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(texte);
+  const u = new SpeechSynthesisUtterance(pourLaVoix(texte));
   u.lang = 'fr-FR';
   const voix = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith('fr'));
   if (voix) u.voice = voix;

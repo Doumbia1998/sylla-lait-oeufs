@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { debutDuMois, jourActuel, lendemain } from '../src/commun/dates';
 import { coutPerte } from '../src/pertes/pertes';
 import { modifSchema } from '../src/produits/produits';
-import { Donnees, reponseIntegree } from '../src/assistant/assistant';
+import { AssistantController, AssistantService, Donnees, reponseIntegree } from '../src/assistant/assistant';
 
 describe('dates', () => {
   it('donne le jour à Bamako', () => {
@@ -29,6 +29,18 @@ describe('coût des pertes', () => {
 describe('modification d’un produit', () => {
   it('ne remet pas à zéro les champs non envoyés', () => {
     expect(modifSchema.parse({ coutFcfa: 200 })).toEqual({ coutFcfa: 200 });
+  });
+});
+
+describe('assistant (salutation)', () => {
+  const service = {
+    repondre: async () => ({ reponse: 'Il reste 12 plateaux.', source: 'claude' }),
+    resumeDuMatin: async () => ({ reponse: 'Bonjour !', source: 'integree' }),
+  } as unknown as AssistantService;
+  const c = new AssistantController(service);
+  it('commence chaque réponse par « Mme SYLLA MBS ! »', async () => {
+    expect((await c.repondre({ question: 'Stock ?' })).reponse).toBe('Mme SYLLA MBS ! Il reste 12 plateaux.');
+    expect((await c.resume()).reponse).toBe('Mme SYLLA MBS ! Bonjour !');
   });
 });
 
