@@ -48,13 +48,14 @@ export const nouveauGrandClientSchema = z.object({
   nom: z.string().trim().min(2).max(100),
   telephone,
   quartier: z.string().trim().max(100).optional(),
-  identifiant,
-  motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200),
+  /** Accès au portail : facultatif, peut être donné plus tard. L'identifiant et le mot de passe vont ensemble. */
+  identifiant: identifiant.optional(),
+  motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200).optional(),
   echeance: echeance.default('semaine'),
   plafondFcfa: plafond.default(null),
   zoneId: zoneId.default(null),
   livraisonGratuiteDes: seuilGratuite.default(null),
-});
+}).refine((d) => !d.identifiant === !d.motDePasse, "Pour ouvrir le portail, remplissez l'identifiant et le mot de passe (ou laissez les deux vides)");
 export const modifGrandClientSchema = z.object({
   nom: z.string().trim().min(2).max(100).optional(),
   quartier: z.string().trim().max(100).optional(),
@@ -63,6 +64,7 @@ export const modifGrandClientSchema = z.object({
   zoneId: zoneId.optional(),
   livraisonGratuiteDes: seuilGratuite.optional(),
   portailActif: z.boolean().optional(),
+  identifiant: identifiant.optional(),
   motDePasse: z.string().min(8, 'Le mot de passe doit faire au moins 8 caractères').max(200).optional(),
 });
 export const reglementSchema = z.object({
@@ -131,7 +133,7 @@ export class GrandsClientsService {
   private async mouvements(clientIds: number[]) {
     if (clientIds.length === 0) return { cmd: [], reg: [] };
     const lues = await this.db
-      .select({ id: commandes.id, clientId: commandes.clientId, livraison: commandes.dateLivraison, creeLe: commandes.creeLe, totalFcfa: commandes.totalFcfa })
+      .select({ id: commandes.id, clientId: commandes.clientId, livraison: commandes.dateLivraison, creeLe: commandes.creeLe, totalFcfa: commandes.totalFcfa, venteDirecte: commandes.venteDirecte })
       .from(commandes)
       .where(and(inArray(commandes.clientId, clientIds), eq(commandes.modePaiement, 'credit'), ne(commandes.statut, 'annulee')));
     // La dette compte à partir du jour de la commande.
@@ -182,7 +184,7 @@ export class GrandsClientsService {
       client,
       situation,
       lignes: releve(
-        cmd.map((c) => ({ ...c, libelle: `Commande n° ${c.id} (livraison ${c.livraison.split('-').reverse().join('/')})` })),
+        cmd.map((c) => ({ ...c, libelle: c.venteDirecte ? `Vente n° ${c.id}` : `Commande n° ${c.id} (livraison ${c.livraison.split('-').reverse().join('/')})` })),
         reg.map((r) => ({
           id: r.id,
           date: r.recuLe,
@@ -205,6 +207,12 @@ export class GrandsClientsService {
     if (!z) throw new BadRequestException('Quartier de livraison introuvable');
   }
 
+  private async verifierIdentifiant(voulu: string | undefined, clientId?: number) {
+    if (!voulu) return;
+    const [pris] = await this.db.select({ id: clients.id }).from(clients).where(eq(clients.identifiant, voulu));
+    if (pris && pris.id !== clientId) throw new ConflictException(`L'identifiant « ${voulu} » est déjà pris`);
+  }
+
   /** Frais du quartier du client et seuil de gratuité, pour l'afficher sur le portail. */
   async livraison(id: number) {
     const c = await this.client(id);
@@ -215,9 +223,8 @@ export class GrandsClientsService {
 
   async creer(d: z.infer<typeof nouveauGrandClientSchema>) {
     await this.verifierZone(d.zoneId);
-    const [pris] = await this.db.select({ id: clients.id }).from(clients).where(eq(clients.identifiant, d.identifiant));
     const [existant] = await this.db.select().from(clients).where(eq(clients.telephone, d.telephone));
-    if (pris && pris.id !== existant?.id) throw new ConflictException(`L'identifiant « ${d.identifiant} » est déjà pris`);
+    await this.verifierIdentifiant(d.identifiant, existant?.id);
     const valeurs = {
       nom: d.nom,
       quartier: d.quartier,
@@ -226,9 +233,8 @@ export class GrandsClientsService {
       plafondFcfa: d.plafondFcfa,
       zoneId: d.zoneId,
       livraisonGratuiteDes: d.livraisonGratuiteDes,
-      identifiant: d.identifiant,
-      motDePasseHash: await hacherMotDePasse(d.motDePasse),
-      portailActif: true,
+      // Sans identifiant, le client n'a pas de portail (et garde celui qu'il avait déjà).
+      ...(d.identifiant && d.motDePasse ? { identifiant: d.identifiant, motDePasseHash: await hacherMotDePasse(d.motDePasse), portailActif: true } : {}),
     };
     // Un client qui commandait déjà sur le site garde son historique.
     const [c] = existant
@@ -238,8 +244,11 @@ export class GrandsClientsService {
   }
 
   async modifier(id: number, d: z.infer<typeof modifGrandClientSchema>) {
-    await this.client(id);
+    const c0 = await this.client(id);
     await this.verifierZone(d.zoneId);
+    await this.verifierIdentifiant(d.identifiant, id);
+    if (d.portailActif && !(d.identifiant ?? c0.identifiant)) throw new BadRequestException("Donnez d'abord un identifiant et un mot de passe à ce client");
+    if (d.identifiant && !c0.identifiant && !d.motDePasse) throw new BadRequestException('Donnez aussi un mot de passe');
     const { motDePasse, ...reste } = d;
     const champs = { ...reste, ...(motDePasse ? { motDePasseHash: await hacherMotDePasse(motDePasse) } : {}) };
     if (Object.keys(champs).length === 0) throw new BadRequestException('Rien à modifier');

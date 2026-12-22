@@ -8,13 +8,14 @@ import { DB, Db } from '../db/client';
 import { bailleurs, clients, commandes, depenses, fournisseurs, investissements, lignesCommande, livreurs, lots, paiementsFournisseurs, pertes, produits, reglements, versementsLivreurs } from '../db/schema';
 import { CATEGORIES as CAISSE, Mouvement, rapportCaisse } from '../caisse/caisse';
 import { situationLivreur } from '../livreurs/situation';
-import { jourEffectif, jourEffectifEntre, jourEffectifSql } from '../commandes/jour-effectif';
+import { jourEffectif, jourEffectifEntre, jourEffectifSql, jourPaiement, jourPaiementEntre } from '../commandes/jour-effectif';
 import { CATEGORIES_DEPENSES } from '../depenses/depenses';
 import { rapportInvestissements, situation as situationBailleur } from '../investissements/situation';
 import { DonneesBilan, rapportBilan } from '../bilan/bilan';
 import { situationFournisseur } from '../fournisseurs/situation';
 import { coutUnitaire } from './marge';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
+import { TELEPHONE_DIVERS } from '../ventes/regles';
 import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
 import { disponibilites } from '../stock/disponibilite';
@@ -219,7 +220,7 @@ export class RapportsService {
         .innerJoin(clients, eq(clients.id, commandes.clientId))
         .where(
           and(
-            jourEffectifEntre(tz, du, au),
+            jourPaiementEntre(tz, du, au),
             ne(commandes.statut, 'annulee'),
             ne(commandes.modePaiement, 'credit'),
             eq(commandes.statutPaiement, 'paye'),
@@ -254,10 +255,10 @@ export class RapportsService {
         montantFcfa: x.r.montantFcfa,
       })),
       ...ventes.map((x): Mouvement => ({
-        jour: jourEffectif(x.c, tz),
+        jour: jourPaiement(x.c, tz),
         sens: 'entree',
         categorie: CAISSE.ventes,
-        libelle: `Commande n° ${x.c.id} · ${x.client}`,
+        libelle: `${x.c.venteDirecte ? 'Vente' : 'Commande'} n° ${x.c.id} · ${x.c.acheteurNom ?? x.client}`,
         mode: MODES[x.c.modePaiement] ?? x.c.modePaiement,
         montantFcfa: x.c.totalFcfa,
       })),
@@ -389,8 +390,19 @@ export class RapportsService {
       .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
       .where(and(jourEffectifEntre(tz, du, au), ne(commandes.statut, 'annulee')))
       .orderBy(asc(commandes.livreeLe), asc(commandes.id));
-    // Payées avant la livraison (mobile money…), sans passer par un livreur.
-    const avance = cmd.filter((x) => x.c.modePaiement !== 'credit' && x.c.statutPaiement === 'paye' && !x.c.payeeALaLivraison);
+    // Payées avant la livraison (mobile money…) ou sur place, sans passer par un livreur.
+    const avance = await this.db
+      .select({ c: commandes })
+      .from(commandes)
+      .where(
+        and(
+          jourPaiementEntre(tz, du, au),
+          ne(commandes.statut, 'annulee'),
+          ne(commandes.modePaiement, 'credit'),
+          eq(commandes.statutPaiement, 'paye'),
+          eq(commandes.payeeALaLivraison, false),
+        ),
+      );
     // Argent reçu en main par un livreur à la livraison (produits + frais).
     const parLivreurs = cmd.filter((x) => x.c.statut === 'livree' && (x.c.encaisseFcfa ?? 0) > 0);
     const vers = await this.db
@@ -401,10 +413,10 @@ export class RapportsService {
       .orderBy(asc(versementsLivreurs.jour), asc(versementsLivreurs.id));
     const jourDe = (x: (typeof cmd)[number]) => jourEffectif(x.c, tz);
 
-    const jours = [...new Set([...regs.map((x) => x.r.recuLe), ...avance.map(jourDe), ...parLivreurs.map(jourDe), ...vers.map((x) => x.v.jour)])].sort();
+    const jours = [...new Set([...regs.map((x) => x.r.recuLe), ...avance.map((x) => jourPaiement(x.c, tz)), ...parLivreurs.map(jourDe), ...vers.map((x) => x.v.jour)])].sort();
     const parJour = jours.map((j) => {
       const a = somme(regs.filter((x) => x.r.recuLe === j), (x) => x.r.montantFcfa);
-      const b = somme(avance.filter((x) => jourDe(x) === j), (x) => x.c.totalFcfa);
+      const b = somme(avance.filter((x) => jourPaiement(x.c, tz) === j), (x) => x.c.totalFcfa);
       const c = somme(parLivreurs.filter((x) => jourDe(x) === j), (x) => x.c.encaisseFcfa ?? 0);
       const v = somme(vers.filter((x) => x.v.jour === j), (x) => x.v.montantFcfa);
       return [j, a, b, c, a + b + c, v];
@@ -439,7 +451,7 @@ export class RapportsService {
         { libelle: 'Entré dans la caisse (versé par les livreurs)', valeur: totalVerse, type: 'fcfa' },
         { libelle: 'Encore chez les livreurs', valeur: Math.max(0, totalLivreurs - totalVerse), type: 'fcfa', accent: 'rouge' },
         { libelle: 'Règlements des grands clients', valeur: totalRegs, type: 'fcfa' },
-        { libelle: "Payé d'avance (mobile money…)", valeur: totalAvance, type: 'fcfa' },
+        { libelle: "Payé d'avance ou sur place", valeur: totalAvance, type: 'fcfa' },
         { libelle: 'Frais de livraison', valeur: frais, type: 'fcfa' },
         { libelle: 'Nombre de règlements', valeur: regs.length + avance.length + parLivreurs.length, type: 'nombre' },
       ],
@@ -449,7 +461,7 @@ export class RapportsService {
           colonnes: [
             { titre: 'Date', type: 'date' },
             { titre: 'Grands clients', type: 'fcfa' },
-            { titre: "Payé d'avance", type: 'fcfa' },
+            { titre: "D'avance ou sur place", type: 'fcfa' },
             { titre: 'Encaissé livreurs', type: 'fcfa' },
             { titre: 'Total reçu', type: 'fcfa' },
             { titre: 'Versé en caisse', type: 'fcfa' },
@@ -550,7 +562,7 @@ export class RapportsService {
     const items = [
       ...restes.map((r) => ({ commandeId: r.id, clientId: r.clientId, date: r.date, montantFcfa: r.resteFcfa, type: 'Grand client (crédit)' })),
       ...site
-        .map((c) => ({ commandeId: c.id, clientId: c.clientId, date: c.dateLivraison, montantFcfa: resteCommandeSite(c), type: 'Livrée, non payée' }))
+        .map((c) => ({ commandeId: c.id, clientId: c.clientId, date: c.dateLivraison, montantFcfa: resteCommandeSite(c), type: c.venteDirecte ? 'Vente, non payée' : 'Livrée, non payée' }))
         .filter((x) => x.montantFcfa > 0),
     ];
     const infos = await this.db.select({ id: clients.id, nom: clients.nom, telephone: clients.telephone }).from(clients);
@@ -1087,6 +1099,8 @@ export class RapportsService {
       .from(commandes)
       .where(and(ne(commandes.statut, 'annulee'), lte(commandes.dateLivraison, au)));
     const infos = await this.db.select().from(clients);
+    // « Client divers » regroupe des acheteurs différents : ce n'est ni un nouveau client, ni un candidat, ni quelqu'un à relancer.
+    const divers = infos.find((c) => c.telephone === TELEPHONE_DIVERS)?.id;
     type Stat = { n: number; montant: number; premier: string; dernier: string };
     const stat = (l: typeof toutes) => {
       const m = new Map<number, Stat>();
@@ -1106,16 +1120,16 @@ export class RapportsService {
     const nbJours = ecartJours(du, au) + 1;
 
     const meilleurs = [...periode].sort((a, b) => b[1].montant - a[1].montant).slice(0, 50);
-    const nouveaux = [...periode].filter(([id]) => (historique.get(id)?.premier ?? '') >= du);
+    const nouveaux = [...periode].filter(([id]) => id !== divers && (historique.get(id)?.premier ?? '') >= du);
     // Candidats grands clients : pas encore grand client, commandent souvent ou beaucoup.
     const seuilFrequence = Math.max(3, Math.ceil(nbJours / 7));
     const montants = [...periode.values()].map((s) => s.montant).sort((a, b) => b - a);
     const seuilMontant = montants[Math.min(montants.length - 1, 4)] ?? Infinity;
     const candidats = [...periode]
-      .filter(([id, s]) => !client(id).grandClient && (s.n >= seuilFrequence || (s.montant >= seuilMontant && s.n >= 2)))
+      .filter(([id, s]) => id !== divers && !client(id).grandClient && (s.n >= seuilFrequence || (s.montant >= seuilMontant && s.n >= 2)))
       .sort((a, b) => b[1].montant - a[1].montant);
     const limite = ajouterJours(au, -JOURS_RELANCE);
-    const aRelancer = [...historique].filter(([, s]) => s.dernier < limite).sort((a, b) => b[1].montant - a[1].montant);
+    const aRelancer = [...historique].filter(([id, s]) => id !== divers && s.dernier < limite).sort((a, b) => b[1].montant - a[1].montant);
 
     const ident = (id: number) => {
       const c = client(id);

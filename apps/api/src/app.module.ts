@@ -22,6 +22,7 @@ import { SuppressionsController, SuppressionsService } from './suppressions/supp
 import { ModificationsController, ModificationsService } from './modifications/modifications';
 import { MonRapportController, RapportsController, RapportsService } from './rapports/rapports';
 import { SanteController } from './sante/sante.controller';
+import { VentesController, VentesService } from './ventes/ventes';
 import { AlertesStockController, StockController, StockService } from './stock/stock';
 import { TableauDeBordController, TableauDeBordService } from './tableau-de-bord/tableau-de-bord';
 
@@ -49,6 +50,7 @@ export class AppModule implements OnApplicationShutdown {
         LivreursController,
         ProduitsController,
         CommandesController,
+        VentesController,
         StockController,
         AlertesStockController,
         PertesController,
@@ -85,6 +87,7 @@ export class AppModule implements OnApplicationShutdown {
         LivreursService,
         ProduitsService,
         CommandesService,
+        VentesService,
         StockService,
         PertesService,
         TableauDeBordService,

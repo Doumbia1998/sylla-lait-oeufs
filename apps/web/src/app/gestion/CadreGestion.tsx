@@ -11,6 +11,7 @@ import styles from './gestion.module.css';
 
 const MENU = [
   { href: '/gestion', label: 'Tableau de bord' },
+  { href: '/gestion/vente', label: 'Vente' },
   { href: '/gestion/commandes', label: 'Commandes' },
   { href: '/gestion/caisse', label: 'Caisse', admin: true },
   { href: '/gestion/caisse?op=client', label: '⬇ Encaisser un client', admin: true, sous: true },

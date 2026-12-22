@@ -133,7 +133,7 @@ export class SuppressionsService {
       for (const l of lignes) await this.remettreEnStock(tx, l.produitId, l.quantite);
     }
     await tx.delete(commandes).where(eq(commandes.id, id));
-    return { ok: true, message: `Commande n° ${id} supprimée${c.statut === 'livree' ? ', produits remis en stock' : ''}.` };
+    return { ok: true, message: `${c.venteDirecte ? 'Vente' : 'Commande'} n° ${id} supprimée${c.statut === 'livree' ? ', produits remis en stock' : ''}.` };
   }
 
   private async perte(tx: Tx, id: number) {

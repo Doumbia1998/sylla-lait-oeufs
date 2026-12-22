@@ -1,0 +1,256 @@
+import { BadRequestException, Body, Controller, Get, Inject, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { z } from 'zod';
+import { ConnecteGuard, Utilisateur, utilisateurDe } from '../auth/auth';
+import { jourActuel } from '../commun/dates';
+import { CONFIG } from '../commun/tokens';
+import { ZodPipe } from '../commun/zod.pipe';
+import { Config } from '../config';
+import { DB, Db } from '../db/client';
+import { clients, commandes, lignesCommande, lots, produits } from '../db/schema';
+import { GrandsClientsService } from '../grands-clients/grands-clients';
+import { fcfaTexte } from '../rapports/document';
+import { disponibilites, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
+import { erreurClientDivers, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
+
+/** Vide = pas de numéro ; sinon 8 chiffres, avec ou sans +223. */
+const telephoneFacultatif = z
+  .string()
+  .transform((t) => t.replace(/[\s.-]/g, '').replace(/^\+223/, ''))
+  .pipe(z.string().regex(/^(\d{8})?$/, 'Le numéro doit avoir 8 chiffres'))
+  .transform((t) => t || undefined)
+  .optional();
+
+export const nouvelleVenteSchema = z.object({
+  /** Client déjà enregistré. Absent = client divers. */
+  clientId: z.number().int().positive().optional(),
+  divers: z
+    .object({
+      nom: z
+        .string()
+        .trim()
+        .max(100)
+        .transform((n) => n || undefined)
+        .optional(),
+      telephone: telephoneFacultatif,
+    })
+    .default({}),
+  lignes: z
+    .array(
+      z.object({
+        produitId: z.number().int(),
+        quantite: z.number().int().min(1).max(5000),
+        /** Prix négocié (administrateur seulement). Absent = prix du produit. */
+        prixUnitaireFcfa: z.number().int().positive('Le prix doit être positif').max(10_000_000).optional(),
+      }),
+    )
+    .min(1, 'Choisissez au moins un produit'),
+  /** plus_tard : le client ne paie pas maintenant (compte du grand client, ou impayé). */
+  paiement: z.enum(['especes', 'orange_money', 'moov_money', 'wave', 'plus_tard']),
+});
+export type NouvelleVente = z.infer<typeof nouvelleVenteSchema>;
+const payerSchema = z.object({ mode: z.enum(['especes', 'orange_money', 'moov_money', 'wave']) });
+
+/**
+ * Vente sur place : le client repart avec les produits.
+ * Elle est enregistrée comme une commande déjà livrée (sans livreur), donc le stock, la caisse,
+ * les impayés, le bilan et les rapports la comptent sans calcul à part.
+ */
+@Injectable()
+export class VentesService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: Config,
+    @Inject(GrandsClientsService) private readonly grandsClients: GrandsClientsService,
+  ) {}
+
+  private aujourdhui() {
+    return jourActuel(this.config.TZ_ENTREPRISE);
+  }
+
+  /** Tous les clients enregistrés, avec ce que doivent les grands clients. */
+  async clients() {
+    const [liste, grands] = await Promise.all([
+      this.db
+        .select({ id: clients.id, nom: clients.nom, telephone: clients.telephone, quartier: clients.quartier, grandClient: clients.grandClient })
+        .from(clients)
+        .where(ne(clients.telephone, TELEPHONE_DIVERS))
+        .orderBy(asc(clients.nom)),
+      this.grandsClients.lister(),
+    ]);
+    const situation = new Map(grands.map((g) => [g.id, g.situation]));
+    return liste.map((c) => ({
+      ...c,
+      doitFcfa: Math.max(0, situation.get(c.id)?.soldeFcfa ?? 0),
+      creditDisponibleFcfa: situation.get(c.id)?.creditDisponibleFcfa ?? null,
+    }));
+  }
+
+  async creer(d: NouvelleVente, par: Utilisateur) {
+    const plusTard = d.paiement === 'plus_tard';
+    const lignes = regrouper(d.lignes);
+    const ids = lignes.map((l) => l.produitId);
+    const trouves = new Map((await this.db.select().from(produits).where(inArray(produits.id, ids))).map((p) => [p.id, p]));
+    const completes = lignes.map((l) => {
+      const p = trouves.get(l.produitId);
+      if (!p || !p.actif) throw new BadRequestException("Un des produits n'est plus en vente. Rechargez la page.");
+      if (l.prixUnitaireFcfa !== undefined && l.prixUnitaireFcfa !== p.prixFcfa && par.role !== 'admin') {
+        throw new BadRequestException('Seul un administrateur peut changer un prix.');
+      }
+      const prix = l.prixUnitaireFcfa ?? p.prixFcfa;
+      if (prix == null) throw new BadRequestException(`Le prix de « ${p.nom} ${p.format} » n'est pas encore fixé (menu « Produits et prix »).`);
+      return { produitId: p.id, quantite: l.quantite, prixUnitaireFcfa: prix, coutUnitaireFcfa: p.coutFcfa, nom: `${p.nom} ${p.format}` };
+    });
+    const totalFcfa = completes.reduce((s, l) => s + l.quantite * l.prixUnitaireFcfa, 0);
+
+    if (d.clientId === undefined) {
+      const erreur = erreurClientDivers(d.divers, plusTard);
+      if (erreur) throw new BadRequestException(erreur);
+    }
+
+    return this.db.transaction(async (tx) => {
+      const client = await this.trouverClient(tx, d);
+      if (plusTard && client.grandClient) {
+        const { situation } = await this.grandsClients.situation(client.id);
+        const dispo = situation.creditDisponibleFcfa;
+        if (dispo !== null && totalFcfa > dispo) {
+          throw new BadRequestException(`${client.nom} dépasse son plafond de crédit : il lui reste ${fcfaTexte(Math.max(0, dispo))}. Encaissez maintenant ou changez son plafond.`);
+        }
+      }
+
+      // Les lots sont bloqués avant de compter : deux ventes en même temps ne prennent pas le même produit.
+      await tx.select({ id: lots.id }).from(lots).where(inArray(lots.produitId, ids)).orderBy(asc(lots.id)).for('update');
+      if (await verificationStockActive(tx)) {
+        const message = messageStockVente(completes, await disponibilites(tx, ids));
+        if (message) throw new BadRequestException(message);
+      }
+      for (const l of completes) await sortirDuStock(tx, l.produitId, l.quantite, true);
+
+      const maintenant = new Date();
+      const [v] = await tx
+        .insert(commandes)
+        .values({
+          clientId: client.id,
+          acheteurNom: client.telephone === TELEPHONE_DIVERS ? (d.divers.nom ?? null) : null,
+          venteDirecte: true,
+          statut: 'livree',
+          livreeLe: maintenant,
+          dateLivraison: this.aujourdhui(),
+          // Grand client : sur son compte. Autre client qui paie plus tard : impayé, le vrai mode est noté au paiement.
+          modePaiement: d.paiement === 'plus_tard' ? (client.grandClient ? 'credit' : 'especes') : d.paiement,
+          statutPaiement: plusTard ? 'en_attente' : 'paye',
+          totalFcfa,
+          modifieePar: par.nom,
+          modifieeLe: maintenant,
+        })
+        .returning({ id: commandes.id });
+      await tx.insert(lignesCommande).values(completes.map(({ nom: _n, ...l }) => ({ ...l, commandeId: v.id })));
+      return { id: v.id, totalFcfa, client: client.telephone === TELEPHONE_DIVERS ? (d.divers.nom ?? NOM_DIVERS) : client.nom, plusTard };
+    });
+  }
+
+  private async trouverClient(tx: Pick<Db, 'select' | 'insert'>, d: NouvelleVente) {
+    if (d.clientId !== undefined) {
+      const [c] = await tx.select().from(clients).where(and(eq(clients.id, d.clientId), ne(clients.telephone, TELEPHONE_DIVERS)));
+      if (!c) throw new NotFoundException('Client introuvable');
+      return c;
+    }
+    // Avec un numéro, le client divers est enregistré : on le retrouve la prochaine fois.
+    // Un numéro déjà connu garde sa fiche (le nom n'est pas remplacé).
+    const telephone = d.divers.telephone ?? TELEPHONE_DIVERS;
+    // Le site accepte aussi les numéros écrits avec +223.
+    const chercher = () =>
+      tx.select().from(clients).where(inArray(clients.telephone, telephone ? [telephone, `+223${telephone}`] : [telephone])).orderBy(asc(clients.id));
+    const [connu] = await chercher();
+    if (connu) return connu;
+    await tx
+      .insert(clients)
+      .values({ nom: telephone ? d.divers.nom! : NOM_DIVERS, telephone })
+      .onConflictDoNothing({ target: clients.telephone });
+    return (await chercher())[0];
+  }
+
+  /** Ventes d'un jour, et toutes les ventes sur place pas encore payées. */
+  async lister(jour = this.aujourdhui()) {
+    const choix = {
+      id: commandes.id,
+      totalFcfa: commandes.totalFcfa,
+      modePaiement: commandes.modePaiement,
+      statutPaiement: commandes.statutPaiement,
+      jour: commandes.dateLivraison,
+      payeLe: commandes.payeLe,
+      creeLe: commandes.creeLe,
+      par: commandes.modifieePar,
+      acheteurNom: commandes.acheteurNom,
+      clientNom: clients.nom,
+      telephone: clients.telephone,
+    };
+    const base = () => this.db.select(choix).from(commandes).innerJoin(clients, eq(clients.id, commandes.clientId));
+    const [duJour, impayees] = await Promise.all([
+      base().where(and(eq(commandes.venteDirecte, true), eq(commandes.dateLivraison, jour))).orderBy(desc(commandes.id)),
+      base()
+        .where(and(eq(commandes.venteDirecte, true), ne(commandes.modePaiement, 'credit'), eq(commandes.statutPaiement, 'en_attente')))
+        .orderBy(asc(commandes.id)),
+    ]);
+    const ids = [...new Set([...duJour, ...impayees].map((v) => v.id))];
+    const lignes = ids.length
+      ? await this.db
+          .select({
+            commandeId: lignesCommande.commandeId,
+            id: lignesCommande.id,
+            nom: produits.nom,
+            format: produits.format,
+            quantite: lignesCommande.quantite,
+            prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa,
+          })
+          .from(lignesCommande)
+          .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
+          .where(inArray(lignesCommande.commandeId, ids))
+          .orderBy(asc(lignesCommande.id))
+      : [];
+    const complete = ({ acheteurNom, clientNom, ...v }: (typeof duJour)[number]) => ({
+      ...v,
+      client: acheteurNom ?? clientNom,
+      lignes: lignes.filter((l) => l.commandeId === v.id).map(({ commandeId: _c, ...l }) => l),
+    });
+    return { jour, ventes: duJour.map(complete), impayees: impayees.map(complete) };
+  }
+
+  /** Le client qui devait payer plus tard a payé : l'argent entre dans la caisse d'aujourd'hui. */
+  async payer(id: number, mode: z.infer<typeof payerSchema>['mode']) {
+    const [v] = await this.db
+      .update(commandes)
+      .set({ statutPaiement: 'paye', modePaiement: mode, payeLe: this.aujourdhui(), modifieeLe: new Date() })
+      .where(and(eq(commandes.id, id), eq(commandes.venteDirecte, true), ne(commandes.modePaiement, 'credit'), eq(commandes.statutPaiement, 'en_attente')))
+      .returning({ id: commandes.id, totalFcfa: commandes.totalFcfa });
+    if (!v) throw new BadRequestException('Cette vente est déjà payée, ou elle est sur le compte du client (menu « Caisse »).');
+    return v;
+  }
+}
+
+@Controller('ventes')
+@UseGuards(ConnecteGuard)
+export class VentesController {
+  constructor(@Inject(VentesService) private readonly service: VentesService) {}
+
+  @Get()
+  lister(@Query('date') date?: string) {
+    if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Date AAAA-MM-JJ attendue');
+    return this.service.lister(date);
+  }
+
+  @Get('clients')
+  clients() {
+    return this.service.clients();
+  }
+
+  @Post()
+  creer(@Req() req: unknown, @Body(new ZodPipe(nouvelleVenteSchema)) d: NouvelleVente) {
+    return this.service.creer(d, utilisateurDe(req));
+  }
+
+  @Post(':id/payer')
+  payer(@Param('id', ParseIntPipe) id: number, @Body(new ZodPipe(payerSchema)) d: z.infer<typeof payerSchema>) {
+    return this.service.payer(id, d.mode);
+  }
+}
