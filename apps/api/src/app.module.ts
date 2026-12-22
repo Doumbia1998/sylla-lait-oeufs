@@ -3,6 +3,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { Pool } from 'pg';
 import { FacturesController, FacturesService } from './factures/factures';
 import { AssistantController, AssistantService, ResumeMatinService } from './assistant/assistant';
+import { VoixController, VoixService } from './assistant/voix';
 import { AdminGuard, AuthController, ConnecteGuard, EquipeGuard, MoiController } from './auth/auth';
 import { ClientGuard, GrandsClientsController, GrandsClientsService, PortailController } from './grands-clients/grands-clients';
 import { FournisseurGuard, FournisseursController, FournisseursService, PortailFournisseurController } from './fournisseurs/fournisseurs';
@@ -53,6 +54,7 @@ export class AppModule implements OnApplicationShutdown {
         PertesController,
         TableauDeBordController,
         AssistantController,
+        VoixController,
         RapportsController,
         MonRapportController,
         SuppressionsController,
@@ -65,6 +67,7 @@ export class AppModule implements OnApplicationShutdown {
         { provide: DB, useValue: db },
         { provide: POOL, useValue: pool },
         EquipeGuard,
+        VoixService,
         ConnecteGuard,
         AdminGuard,
         UtilisateursService,

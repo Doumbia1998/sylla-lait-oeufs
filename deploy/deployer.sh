@@ -18,7 +18,7 @@ attendre_sante() {
 }
 
 echo "→ Téléchargement de la version $NOUVEAU"
-TAG="$NOUVEAU" docker compose pull api web
+TAG="$NOUVEAU" docker compose pull api web voix
 TAG="$NOUVEAU" docker compose up -d --remove-orphans
 
 if attendre_sante; then

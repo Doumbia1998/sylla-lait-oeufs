@@ -13,6 +13,7 @@ concurrency:
 env:
   IMAGE_API: ghcr.io/doumbia1998/sylla-lait-oeufs/api
   IMAGE_WEB: ghcr.io/doumbia1998/sylla-lait-oeufs/web
+  IMAGE_VOIX: ghcr.io/doumbia1998/sylla-lait-oeufs/voix
 
 jobs:
   tester:
@@ -25,6 +26,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run lint
+      - run: pip install num2words && python -B apps/voix/test_texte.py
 
   construire:
     needs: tester
@@ -57,6 +59,14 @@ jobs:
           tags: ${{ env.IMAGE_WEB }}:${{ github.sha }},${{ env.IMAGE_WEB }}:latest
           cache-from: type=gha,scope=web
           cache-to: type=gha,mode=max,scope=web
+      - name: Image voix
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/voix
+          push: true
+          tags: ${{ env.IMAGE_VOIX }}:${{ github.sha }},${{ env.IMAGE_VOIX }}:latest
+          cache-from: type=gha,scope=voix
+          cache-to: type=gha,mode=max,scope=voix
 
   deployer:
     needs: construire

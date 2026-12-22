@@ -25,6 +25,8 @@ done
 echo "→ Construction (le site reste en ligne)"
 docker compose build api
 docker compose build web
+# Une voix qui ne se construit pas ne bloque pas la mise à jour si l'ancienne existe.
+docker compose build voix || docker image inspect sylla/voix:local >/dev/null
 docker compose up -d --remove-orphans
 
 if attendre_sante; then
