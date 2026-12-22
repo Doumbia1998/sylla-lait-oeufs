@@ -1,6 +1,7 @@
 'use client';
 
 import { apiGestion } from './api-gestion';
+import { estInstallee, estIos } from './appareil';
 
 export type EtatNotifications =
   | 'chargement'
@@ -9,16 +10,6 @@ export type EtatNotifications =
   | 'refuse' // la personne a bloqué les notifications
   | 'actif'
   | 'inactif';
-
-function estIphone() {
-  return /iPhone|iPad|iPod/.test(navigator.userAgent);
-}
-function estInstallee() {
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
 
 function cleEnOctets(base64: string) {
   const b = (base64 + '='.repeat((4 - (base64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/');
@@ -33,9 +24,9 @@ async function abonnementActuel() {
 
 export async function etatNotifications(): Promise<EtatNotifications> {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    return estIphone() && !estInstallee() ? 'iphone-a-installer' : 'non-supporte';
+    return estIos() && !estInstallee() ? 'iphone-a-installer' : 'non-supporte';
   }
-  if (estIphone() && !estInstallee()) return 'iphone-a-installer';
+  if (estIos() && !estInstallee()) return 'iphone-a-installer';
   if (Notification.permission === 'denied') return 'refuse';
   const { abo } = await abonnementActuel();
   return abo && Notification.permission === 'granted' ? 'actif' : 'inactif';

@@ -12,6 +12,7 @@ Site vitrine, commande en ligne et logiciel de gestion (commandes, stock par lot
 ## Ce qui marche déjà
 
 - **Site vitrine** (`/`) : produits et prix lus dans la base, liens WhatsApp.
+- **Installer l'application** : en un geste sur Android et ordinateur (Chrome). Sur iPhone et iPad, Apple n'autorise aucun site à s'installer tout seul : le bouton montre les gestes à faire, adaptés à Safari, à Chrome ou à une page ouverte dans Facebook ou Instagram (`components/EtapesIphone.tsx`).
 - **Commander** (`/commander`) : panier, choix du paiement (Orange Money, Moov Money, Wave, à la livraison), coordonnées. Le téléphone garde le nom du client pour la prochaine fois.
 - **Portail grand client** (`/portail`) : le client commande à crédit, suit ses livraisons, voit ce qu'il doit, la date limite et son relevé. Une commande qui dépasse le plafond est refusée.
 - **Gestion** (`/gestion`, lien « Espace gestion » en bas du site) :

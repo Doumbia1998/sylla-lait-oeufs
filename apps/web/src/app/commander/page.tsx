@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { ENTREPRISE, lienWhatsapp } from '@/lib/entreprise';
 import { fcfa } from '@/lib/format';
+import { BoutonInstaller } from '@/components/BoutonInstaller';
 import { BoutonAlerte, PastilleStock } from '@/components/BoutonAlerte';
 import { PAIEMENTS, type ModePaiement, type Produit } from '@/lib/types';
 import styles from './commander.module.css';
@@ -97,7 +98,10 @@ export default function Commander() {
           <p>
             Livraison prévue le <strong>{new Date(`${recu.dateLivraison}T12:00:00Z`).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })}</strong> au matin.
           </p>
-          <button className="bouton" onClick={() => { setRecu(null); setQte({}); }}>Nouvelle commande</button>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <button className="bouton" onClick={() => { setRecu(null); setQte({}); }}>Nouvelle commande</button>
+            <BoutonInstaller />
+          </div>
         </div>
       </main>
     );
