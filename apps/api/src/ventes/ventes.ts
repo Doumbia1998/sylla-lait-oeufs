@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Get, Inject, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
-import { and, asc, desc, eq, inArray, ne } from 'drizzle-orm';
+import { BadRequestException, Body, Controller, Get, Inject, Injectable, NotFoundException, Param, ParseIntPipe, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
+import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ConnecteGuard, Utilisateur, utilisateurDe } from '../auth/auth';
 import { jourActuel } from '../commun/dates';
@@ -11,7 +11,8 @@ import { clients, commandes, lignesCommande, lots, produits } from '../db/schema
 import { GrandsClientsService } from '../grands-clients/grands-clients';
 import { fcfaTexte } from '../rapports/document';
 import { disponibilites, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
-import { erreurClientDivers, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
+import { codeRecu, idDuRecu, lienWhatsapp, recuEnPdf } from './recu';
+import { erreurClientDivers, memeNom, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
 
 /** Vide = pas de numéro ; sinon 8 chiffres, avec ou sans +223. */
 const telephoneFacultatif = z
@@ -126,12 +127,15 @@ export class VentesService {
       }
       for (const l of completes) await sortirDuStock(tx, l.produitId, l.quantite, true);
 
+      // Le nom saisi est gardé sur la vente (et la facture) quand la fiche porte un autre nom.
+      const nomSaisi = d.clientId === undefined ? d.divers.nom : undefined;
+      const acheteurNom = nomSaisi && !memeNom(nomSaisi, client.nom) ? nomSaisi : null;
       const maintenant = new Date();
       const [v] = await tx
         .insert(commandes)
         .values({
           clientId: client.id,
-          acheteurNom: client.telephone === TELEPHONE_DIVERS ? (d.divers.nom ?? null) : null,
+          acheteurNom,
           venteDirecte: true,
           statut: 'livree',
           livreeLe: maintenant,
@@ -145,7 +149,14 @@ export class VentesService {
         })
         .returning({ id: commandes.id });
       await tx.insert(lignesCommande).values(completes.map(({ nom: _n, ...l }) => ({ ...l, commandeId: v.id })));
-      return { id: v.id, totalFcfa, client: client.telephone === TELEPHONE_DIVERS ? (d.divers.nom ?? NOM_DIVERS) : client.nom, plusTard };
+      const nom = acheteurNom ?? client.nom;
+      return {
+        id: v.id,
+        totalFcfa,
+        client: nom,
+        plusTard,
+        ...this.liens({ id: v.id, client: nom, telephone: client.telephone, totalFcfa, paye: !plusTard, lignes: completes }),
+      };
     });
   }
 
@@ -168,6 +179,44 @@ export class VentesService {
       .values({ nom: telephone ? d.divers.nom! : NOM_DIVERS, telephone })
       .onConflictDoNothing({ target: clients.telephone });
     return (await chercher())[0];
+  }
+
+  /** Adresse de la facture (PDF) et lien WhatsApp déjà rempli pour le numéro du client (null sans numéro). */
+  private liens(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; lignes: { nom: string; quantite: number; prixUnitaireFcfa: number }[] }) {
+    const factureUrl = `${this.config.SITE_URL.replace(/\/$/, '')}/api/recu/${codeRecu(v.id, this.config.JWT_SECRET)}`;
+    return { factureUrl, whatsappUrl: v.telephone ? lienWhatsapp({ ...v, factureUrl }) : null };
+  }
+
+  /** Facture d'une vente, ouverte par le client avec le lien reçu (sans connexion : le lien ne se devine pas). */
+  async recu(code: string) {
+    const id = idDuRecu(code, this.config.JWT_SECRET);
+    const [v] = id
+      ? await this.db
+          .select({ c: commandes, nom: clients.nom, telephone: clients.telephone })
+          .from(commandes)
+          .innerJoin(clients, eq(clients.id, commandes.clientId))
+          .where(and(eq(commandes.id, id), eq(commandes.venteDirecte, true)))
+      : [];
+    if (!v) throw new NotFoundException('Facture introuvable');
+    const lignes = await this.db
+      .select({ nom: sql<string>`${produits.nom} || ' ' || ${produits.format}`, quantite: lignesCommande.quantite, prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa })
+      .from(lignesCommande)
+      .innerJoin(produits, eq(produits.id, lignesCommande.produitId))
+      .where(eq(lignesCommande.commandeId, v.c.id))
+      .orderBy(asc(lignesCommande.id));
+    const pdf = await recuEnPdf(
+      {
+        id: v.c.id,
+        date: v.c.creeLe,
+        client: v.c.acheteurNom ?? v.nom,
+        telephone: v.telephone,
+        totalFcfa: v.c.totalFcfa,
+        paiement: v.c.modePaiement === 'credit' ? 'compte' : v.c.statutPaiement === 'paye' ? v.c.modePaiement : 'plus_tard',
+        lignes,
+      },
+      this.config.TZ_ENTREPRISE,
+    );
+    return { id: v.c.id, pdf };
   }
 
   /** Ventes d'un jour, et toutes les ventes sur place pas encore payées. */
@@ -208,11 +257,16 @@ export class VentesService {
           .where(inArray(lignesCommande.commandeId, ids))
           .orderBy(asc(lignesCommande.id))
       : [];
-    const complete = ({ acheteurNom, clientNom, ...v }: (typeof duJour)[number]) => ({
-      ...v,
-      client: acheteurNom ?? clientNom,
-      lignes: lignes.filter((l) => l.commandeId === v.id).map(({ commandeId: _c, ...l }) => l),
-    });
+    const complete = ({ acheteurNom, clientNom, ...v }: (typeof duJour)[number]) => {
+      const client = acheteurNom ?? clientNom;
+      const siennes = lignes.filter((l) => l.commandeId === v.id).map(({ commandeId: _c, ...l }) => l);
+      return {
+        ...v,
+        client,
+        lignes: siennes,
+        ...this.liens({ ...v, client, paye: v.statutPaiement === 'paye', lignes: siennes.map((l) => ({ ...l, nom: `${l.nom} ${l.format}` })) }),
+      };
+    };
     return { jour, ventes: duJour.map(complete), impayees: impayees.map(complete) };
   }
 
@@ -252,5 +306,23 @@ export class VentesController {
   @Post(':id/payer')
   payer(@Param('id', ParseIntPipe) id: number, @Body(new ZodPipe(payerSchema)) d: z.infer<typeof payerSchema>) {
     return this.service.payer(id, d.mode);
+  }
+}
+
+type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };
+
+/** Public : le client ouvre sa facture avec le lien reçu sur WhatsApp. */
+@Controller('recu')
+export class RecusController {
+  constructor(@Inject(VentesService) private readonly service: VentesService) {}
+
+  @Get(':code')
+  async recu(@Param('code') code: string, @Res() res: Reponse) {
+    const r = await this.service.recu(code);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="facture_sylla-ferme_${r.id}.pdf"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    res.end(r.pdf);
   }
 }

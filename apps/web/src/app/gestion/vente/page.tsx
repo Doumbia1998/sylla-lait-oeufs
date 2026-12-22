@@ -25,6 +25,8 @@ type Vente = {
   payeLe: string | null;
   creeLe: string;
   par: string | null;
+  factureUrl: string;
+  whatsappUrl: string | null;
   lignes: { id: number; nom: string; format: string; quantite: number; prixUnitaireFcfa: number }[];
 };
 type Liste = { jour: string; ventes: Vente[]; impayees: Vente[] };
@@ -75,7 +77,8 @@ export default function PageVente() {
   const [paiement, setPaiement] = useState<Paiement>('especes');
   const [envoi, setEnvoi] = useState(false);
   const [erreur, setErreur] = useState<string | null>(null);
-  const [fait, setFait] = useState<string | null>(null);
+  const [fait, setFait] = useState<{ texte: string; factureUrl?: string; whatsappUrl?: string | null } | null>(null);
+  const [envoyer, setEnvoyer] = useState(true);
   const [jour, setJour] = useState(aujourdhui);
   const [liste, setListe] = useState<Liste | null>(null);
   const haut = useRef<HTMLHeadingElement>(null);
@@ -115,7 +118,7 @@ export default function PageVente() {
     if (divers && paiement === 'plus_tard' && (!nom.trim() || !tel.trim())) return setErreur('Pour payer plus tard, mettez le nom et le numéro du client.');
     setEnvoi(true);
     try {
-      const r = await apiGestion<{ id: number; totalFcfa: number; client: string }>('/ventes', {
+      const r = await apiGestion<{ id: number; totalFcfa: number; client: string; factureUrl: string; whatsappUrl: string | null }>('/ventes', {
         method: 'POST',
         body: JSON.stringify({
           clientId: client?.id,
@@ -124,7 +127,13 @@ export default function PageVente() {
           paiement,
         }),
       });
-      setFait(`✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa)}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`);
+      setFait({
+        texte: `✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa)}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`,
+        factureUrl: r.factureUrl,
+        whatsappUrl: r.whatsappUrl,
+      });
+      // WhatsApp s'ouvre sur la conversation du client, facture prête. Si le téléphone bloque l'ouverture, le bouton vert reste.
+      if (envoyer && r.whatsappUrl) window.open(r.whatsappUrl, '_blank');
       setNom('');
       setTel('');
       setClientId(null);
@@ -150,7 +159,7 @@ export default function PageVente() {
     setErreur(null);
     try {
       await apiGestion(`/ventes/${v.id}/payer`, { method: 'POST', body: JSON.stringify({ mode }) });
-      setFait(`✓ ${fcfa(v.totalFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.`);
+      setFait({ texte: `✓ ${fcfa(v.totalFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.` });
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     }
@@ -183,6 +192,8 @@ export default function PageVente() {
             </select>
           </>
         )}
+        {v.whatsappUrl && <a className={css.lienFacture} href={v.whatsappUrl} target="_blank" rel="noreferrer">WhatsApp</a>}
+        <a className={css.lienFacture} href={v.factureUrl} target="_blank" rel="noreferrer">🧾 Facture</a>
         <BoutonModifier type="commande" id={v.id} libelle={`la vente n° ${v.id}`} champs={champsVente(v)} apres={charger} />
         <BoutonSupprimer type="commande" id={v.id} libelle={`la vente n° ${v.id} de ${v.client}`} apres={charger} />
       </div>
@@ -193,8 +204,18 @@ export default function PageVente() {
 
   return (
     <>
-      <h1 ref={haut}>Vente</h1>
-      {fait && <p role="status" className={css.fait}>{fait}</p>}
+      <h1 ref={haut} style={{ scrollMarginTop: 80 }}>Vente</h1>
+      {fait && (
+        <div role="status" className={css.fait}>
+          {fait.texte}
+          {fait.factureUrl && (
+            <div className={css.actions} style={{ marginTop: 10 }}>
+              {fait.whatsappUrl && <a className="bouton vert" href={fait.whatsappUrl} target="_blank" rel="noreferrer">Envoyer la facture sur WhatsApp</a>}
+              <a className="bouton clair" href={fait.factureUrl} target="_blank" rel="noreferrer">Voir la facture</a>
+            </div>
+          )}
+        </div>
+      )}
 
       <form onSubmit={vendre}>
         <section className={`carte ${css.etape}`}>
@@ -214,7 +235,7 @@ export default function PageVente() {
                 </label>
               </div>
               {dejaConnu ? (
-                <p className="doux" style={{ margin: 0 }}>Ce numéro est déjà celui de <strong>{dejaConnu.nom}</strong> : la vente ira sur sa fiche.</p>
+                <p className="doux" style={{ margin: 0 }}>Ce numéro est déjà enregistré au nom de <strong>{dejaConnu.nom}</strong> : la vente ira sur cette fiche.{nom.trim() && ' La facture portera le nom que vous avez mis.'}</p>
               ) : (
                 <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>Avec un numéro, le client est enregistré pour la prochaine fois. Sinon, laissez vide.</p>
               )}
@@ -305,6 +326,12 @@ export default function PageVente() {
                 ? `La vente s'ajoute au compte de ${compte.nom}.${compte.creditDisponibleFcfa != null ? ` Crédit encore disponible : ${fcfa(Math.max(0, compte.creditDisponibleFcfa))}.` : ''}`
                 : 'La vente sera dans les impayés. Il faut le nom et le numéro du client.'}
             </p>
+          )}
+          {(divers ? numero(tel) : client) && (
+            <label style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0, fontWeight: 400 }}>
+              <input type="checkbox" checked={envoyer} onChange={(e) => setEnvoyer(e.target.checked)} style={{ width: 22, minHeight: 22, flex: 'none' }} />
+              Envoyer la facture au client sur WhatsApp
+            </label>
           )}
           {erreur && <p className={`erreur ${css.rate}`} role="alert">{erreur}</p>}
         </section>

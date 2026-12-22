@@ -198,7 +198,7 @@ export const commandes = pgTable(
     livreeLe: timestamp('livree_le', { withTimezone: true }),
     /** Vente faite sur place (menu « Vente ») : remise au client tout de suite, sans passer par « Commandes ». */
     venteDirecte: boolean('vente_directe').notNull().default(false),
-    /** Nom donné par un client divers qui n'a pas laissé de numéro. */
+    /** Nom donné à la vente par un client divers : sans numéro, ou avec un numéro enregistré sous un autre nom. */
     acheteurNom: text('acheteur_nom'),
     /** Vente sur place payée plus tard : jour où l'argent est entré dans la caisse. null = payée le jour même. */
     payeLe: date('paye_le'),

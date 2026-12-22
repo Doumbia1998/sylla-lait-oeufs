@@ -249,8 +249,8 @@ export class ModificationsService {
     if (fraisLivraisonFcfa !== undefined) champs.fraisLivraisonFcfa = fraisLivraisonFcfa;
 
     const [cl] = await tx.select({ telephone: clients.telephone }).from(clients).where(eq(clients.id, c.clientId));
-    if (cl?.telephone === TELEPHONE_DIVERS) {
-      // Le nom d'un client divers est noté sur la vente, pas sur la fiche commune « Client divers ».
+    if (cl?.telephone === TELEPHONE_DIVERS || c.acheteurNom !== null) {
+      // Le nom donné à la vente est noté sur la vente : la fiche du client ne change pas.
       if (clientNom !== undefined) champs.acheteurNom = clientNom;
     } else if (clientNom !== undefined || clientQuartier !== undefined) {
       await tx

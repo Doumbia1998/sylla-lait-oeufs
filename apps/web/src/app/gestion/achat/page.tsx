@@ -126,7 +126,7 @@ export default function PageAchat() {
 
   return (
     <>
-      <h1 ref={haut}>Achat</h1>
+      <h1 ref={haut} style={{ scrollMarginTop: 80 }}>Achat</h1>
       {fait && <p role="status" className={css.fait}>{fait}</p>}
 
       <form onSubmit={acheter}>

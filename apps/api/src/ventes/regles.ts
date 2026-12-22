@@ -33,3 +33,9 @@ export function erreurClientDivers(c: { nom?: string; telephone?: string }, plus
   if (c.telephone && !c.nom) return 'Mettez aussi le nom du client.';
   return null;
 }
+
+/** Même nom, sans tenir compte des majuscules, des accents et des espaces. */
+export function memeNom(a: string, b: string) {
+  const simple = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+  return simple(a) === simple(b);
+}
