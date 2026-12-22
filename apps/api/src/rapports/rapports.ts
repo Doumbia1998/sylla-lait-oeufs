@@ -1,6 +1,6 @@
 import { BadRequestException, Controller, ForbiddenException, Get, Inject, Injectable, Param, Query, Req, Res, UseGuards } from '@nestjs/common';
 import { and, asc, eq, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import { ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
+import { AdminGuard, ConnecteGuard, EquipeGuard, utilisateurDe } from '../auth/auth';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { Config } from '../config';
@@ -13,10 +13,10 @@ import { CATEGORIES_DEPENSES } from '../depenses/depenses';
 import { rapportInvestissements, situation as situationBailleur } from '../investissements/situation';
 import { DonneesBilan, rapportBilan } from '../bilan/bilan';
 import { situationFournisseur } from '../fournisseurs/situation';
-import { coutUnitaire } from './marge';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
 import { TELEPHONE_DIVERS } from '../ventes/regles';
-import { LigneVendue, margeDesLignes, moyennesAchat } from './marge';
+import { coutUnitaire, moyennesAchat } from './marge';
+import { calculerMarges, rapportMarges } from './marges';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
 import { disponibilites } from '../stock/disponibilite';
 import { rapportEnPdf } from './pdf';
@@ -122,11 +122,15 @@ export class RapportsService {
     return rapportBilan(await this.donneesBilan(du, au), du, au);
   }
 
-  async donneesBilan(du: string, au: string): Promise<DonneesBilan> {
+  /**
+   * Ventes livrées avec leur coût d'achat, pertes et dépenses d'une période.
+   * Le bilan, les marges et le tableau de bord partent tous d'ici : ils donnent les mêmes chiffres.
+   */
+  async donneesResultat(du: string, au: string) {
     const tz = this.tz;
     const decal = (d: Date) => new Date(d.getTime() - decalageMs(tz, d));
     const [debut, fin] = [decal(new Date(`${du}T00:00:00Z`)), decal(new Date(`${decalerJour(au, 1)}T00:00:00Z`))];
-    const [lignes, listeProduits, tousLots, listePertes, listeDepenses, listeFournisseurs, paiements, pertesParLot, caisse, invs, impayes] = await Promise.all([
+    const [lignes, listeProduits, tousLots, listePertes, listeDepenses] = await Promise.all([
       this.db
         .select({
           produitId: lignesCommande.produitId,
@@ -138,10 +142,34 @@ export class RapportsService {
         .from(lignesCommande)
         .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
         .where(and(eq(commandes.statut, 'livree'), jourEffectifEntre(tz, du, au))),
-      this.db.select().from(produits),
+      this.db.select().from(produits).orderBy(asc(produits.ordre), asc(produits.id)),
       this.db.select().from(lots),
       this.db.select().from(pertes).where(and(gte(pertes.creeLe, debut), lt(pertes.creeLe, fin))),
       this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au))),
+    ]);
+    // Prix d'achat moyen : lots de la période (et du mois d'avant), sinon tous les lots, sinon le coût écrit sur la fiche.
+    const lotsPeriode = tousLots.filter((l) => l.collecteLe >= decal(new Date(`${ajouterJours(du, -30)}T00:00:00Z`)) && l.collecteLe < fin);
+    const achat = (l: typeof tousLots) => l.map((x) => ({ produitId: x.produitId, quantite: x.quantiteInitiale, prixAchatFcfa: x.prixAchatFcfa }));
+    const coutLots = new Map([...moyennesAchat(achat(tousLots)), ...moyennesAchat(achat(lotsPeriode))]);
+    const couts = new Map([...listeProduits.filter((p) => p.coutFcfa > 0).map((p) => [p.id, p.coutFcfa] as const), ...coutLots]);
+    return {
+      debut,
+      fin,
+      listeProduits,
+      tousLots,
+      ventes: lignes.map((l) => {
+        const c = coutUnitaire(l, couts);
+        return { produitId: l.produitId, jour: l.jour, quantite: l.quantite, ventesFcfa: l.quantite * l.prixUnitaireFcfa, coutFcfa: c == null ? null : l.quantite * c };
+      }),
+      pertes: listePertes,
+      depenses: listeDepenses,
+    };
+  }
+
+  async donneesBilan(du: string, au: string): Promise<DonneesBilan> {
+    const tz = this.tz;
+    const [{ debut, fin, listeProduits, tousLots, ventes, pertes: listePertes, depenses: listeDepenses }, listeFournisseurs, paiements, pertesParLot, caisse, invs, impayes] = await Promise.all([
+      this.donneesResultat(du, au),
       this.db.select({ id: fournisseurs.id, nom: fournisseurs.nom }).from(fournisseurs),
       this.db.select().from(paiementsFournisseurs),
       this.db
@@ -154,10 +182,6 @@ export class RapportsService {
       this.tousLesImpayes(),
     ]);
     const nomProduit = new Map(listeProduits.map((p) => [p.id, `${p.nom} · ${p.format}`]));
-    // Prix d'achat moyen : lots de la période (et du mois d'avant), sinon tous les lots.
-    const lotsPeriode = tousLots.filter((l) => l.collecteLe >= decal(new Date(`${ajouterJours(du, -30)}T00:00:00Z`)) && l.collecteLe < fin);
-    const achat = (l: typeof tousLots) => l.map((x) => ({ produitId: x.produitId, quantite: x.quantiteInitiale, prixAchatFcfa: x.prixAchatFcfa }));
-    const moy = new Map([...moyennesAchat(achat(tousLots)), ...moyennesAchat(achat(lotsPeriode))]);
     const perdusLot = new Map(pertesParLot.filter((p) => p.lotId != null).map((p) => [p.lotId!, p.unites]));
     const RAISONS: Record<string, string> = { casse: 'cassé', perime: 'périmé', tourne: 'tourné', autre: 'autre' };
 
@@ -176,16 +200,7 @@ export class RapportsService {
     });
 
     return {
-      ventes: lignes.map((l) => {
-        const c = coutUnitaire(l, moy);
-        return {
-          jour: l.jour,
-          produit: nomProduit.get(l.produitId) ?? '?',
-          quantite: l.quantite,
-          ventesFcfa: l.quantite * l.prixUnitaireFcfa,
-          coutFcfa: c == null ? null : l.quantite * c,
-        };
-      }),
+      ventes: ventes.map(({ produitId, ...v }) => ({ ...v, produit: nomProduit.get(produitId) ?? '?' })),
       pertes: listePertes.map((p) => ({
         jour: jourActuel(tz, p.creeLe),
         produit: nomProduit.get(p.produitId) ?? '?',
@@ -923,107 +938,34 @@ export class RapportsService {
       note: 'Un livreur externe garde ses frais de livraison : ils ne sont pas comptés dans « À encaisser ».',
     };
   }
-  async marges(du: string, au: string): Promise<Rapport> {
-    const lues = await this.db
-      .select({
-        produitId: lignesCommande.produitId,
-        jour: jourEffectifSql(this.tz),
-        quantite: lignesCommande.quantite,
-        prixUnitaireFcfa: lignesCommande.prixUnitaireFcfa,
-        coutUnitaireFcfa: lignesCommande.coutUnitaireFcfa,
-      })
-      .from(lignesCommande)
-      .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
-      .where(and(jourEffectifEntre(this.tz, du, au), ne(commandes.statut, 'annulee')));
-    const lignes: LigneVendue[] = lues;
-    const listeDepenses = await this.db.select().from(depenses).where(and(gte(depenses.jour, du), lte(depenses.jour, au)));
-    const totalDepenses = somme(listeDepenses, (x) => x.montantFcfa);
-    // Prix d'achat des lots : ceux de la période (et du mois d'avant), sinon tous.
-    const lotsPeriode = await this.db
-      .select({ produitId: lots.produitId, quantite: lots.quantiteInitiale, prixAchatFcfa: lots.prixAchatFcfa })
-      .from(lots)
-      .where(and(gte(lots.collecteLe, new Date(`${ajouterJours(du, -30)}T00:00:00Z`)), lte(lots.collecteLe, new Date(`${ajouterJours(au, 1)}T00:00:00Z`))));
-    const tousLots = await this.db.select({ produitId: lots.produitId, quantite: lots.quantiteInitiale, prixAchatFcfa: lots.prixAchatFcfa }).from(lots);
-    const moy = new Map([...moyennesAchat(tousLots), ...moyennesAchat(lotsPeriode)]);
-    const liste = await this.db.select().from(produits).orderBy(asc(produits.ordre));
-
-    const parProduit = liste
-      .map((p) => {
-        const l = lignes.filter((x) => x.produitId === p.id);
-        const m = margeDesLignes(l, moy);
-        return { p, q: somme(l, (x) => x.quantite), m };
-      })
-      .filter((x) => x.q > 0);
-    const total = margeDesLignes(lignes, moy);
-    const jours = [...new Set(lignes.map((l) => l.jour))].sort();
-
-    const pertesPeriode = await this.db
-      .select({ produitId: pertes.produitId, quantite: pertes.quantite })
-      .from(pertes)
-      .where(and(gte(pertes.creeLe, new Date(`${du}T00:00:00Z`)), lte(pertes.creeLe, new Date(`${ajouterJours(au, 1)}T00:00:00Z`))));
-    const manque = somme(pertesPeriode, (x) => {
-      const p = liste.find((y) => y.id === x.produitId);
-      return p?.prixFcfa ? Math.round((x.quantite / (p.piecesParUnite || 1)) * p.prixFcfa) : 0;
-    });
-    const avecCout = total.ventes - total.sansCout;
-
-    return {
-      titre: 'Rapport des marges',
+  /** Marge de chaque article et marge globale, pour le menu « Marges ». */
+  async detailMarges(du: string, au: string) {
+    const d = await this.donneesResultat(du, au);
+    // La marge d'une unité est celle d'aujourd'hui : prix d'achat des lots des 30 derniers jours, sinon de tous les lots.
+    const achat = (l: typeof d.tousLots) => moyennesAchat(l.map((x) => ({ produitId: x.produitId, quantite: x.quantiteInitiale, prixAchatFcfa: x.prixAchatFcfa })));
+    const recents = Date.now() - 30 * 86_400_000;
+    const coutLots = new Map([...achat(d.tousLots), ...achat(d.tousLots.filter((l) => l.collecteLe.getTime() >= recents))]);
+    return calculerMarges({
       du,
       au,
-      resume: [
-        { libelle: "Chiffre d'affaires", valeur: total.ventes, type: 'fcfa' },
-        { libelle: "Coût d'achat", valeur: total.cout, type: 'fcfa' },
-        { libelle: 'Marge bénéficiaire', valeur: total.marge, type: 'fcfa', accent: total.marge >= 0 ? 'vert' : 'rouge' },
-        { libelle: 'Taux de marge', valeur: taux(total.marge, avecCout), type: 'pourcent', accent: 'vert' },
-        { libelle: 'Ventes sans coût connu', valeur: total.sansCout, type: 'fcfa', accent: total.sansCout ? 'rouge' : undefined },
-        { libelle: 'Pertes (ventes manquées)', valeur: manque, type: 'fcfa' },
-        { libelle: 'Dépenses (charbon, courant, salaires…)', valeur: totalDepenses, type: 'fcfa' },
-        { libelle: 'Bénéfice net (marge − dépenses)', valeur: total.marge - totalDepenses, type: 'fcfa', accent: total.marge - totalDepenses >= 0 ? 'vert' : 'rouge' },
-      ],
-      sections: [
-        {
-          titre: 'Marge par produit',
-          colonnes: [
-            { titre: 'Produit', type: 'texte' },
-            { titre: 'Quantité', type: 'nombre' },
-            { titre: 'Ventes', type: 'fcfa' },
-            { titre: "Coût d'achat", type: 'fcfa' },
-            { titre: 'Marge', type: 'fcfa' },
-            { titre: 'Taux', type: 'pourcent' },
-          ],
-          lignes: parProduit.map(({ p, q, m }) => [
-            `${p.nom} · ${p.format}${m.sansCout ? ' (coût inconnu)' : ''}`,
-            q,
-            m.ventes,
-            m.cout,
-            m.marge,
-            taux(m.marge, m.ventes - m.sansCout),
-          ]),
-          total: ['Total', somme(parProduit, (x) => x.q), total.ventes, total.cout, total.marge, taux(total.marge, avecCout)],
-          vide: 'Aucune vente sur cette période.',
-        },
-        {
-          titre: 'Marge par jour',
-          colonnes: [
-            { titre: 'Date', type: 'date' },
-            { titre: 'Ventes', type: 'fcfa' },
-            { titre: "Coût d'achat", type: 'fcfa' },
-            { titre: 'Marge', type: 'fcfa' },
-            { titre: 'Taux', type: 'pourcent' },
-          ],
-          lignes: jours.map((j) => {
-            const m = margeDesLignes(lignes.filter((l) => l.jour === j), moy);
-            return [j, m.ventes, m.cout, m.marge, taux(m.marge, m.ventes - m.sansCout)];
-          }),
-          vide: 'Aucune vente sur cette période.',
-        },
-      ],
-      note:
-        "Coût d'achat : le coût de revient du produit (menu « Produits et prix ») ou, s'il n'est pas rempli, le prix d'achat moyen des lots des fournisseurs. " +
-        "Les ventes sans coût connu ne comptent pas dans la marge. Les pertes ne sont pas payées aux fournisseurs : elles sont montrées à part, en ventes manquées. " +
-        'Bénéfice net : la marge moins les dépenses du menu « Dépenses ».',
-    };
+      articles: d.listeProduits.map((p) => ({
+        id: p.id,
+        nom: p.nom,
+        format: p.format,
+        categorie: p.categorie,
+        actif: p.actif,
+        prixFcfa: p.prixFcfa,
+        coutFicheFcfa: p.coutFcfa,
+        coutLotsFcfa: coutLots.get(p.id) ?? null,
+      })),
+      ventes: d.ventes,
+      pertes: d.pertes,
+      depensesFcfa: somme(d.depenses, (x) => x.montantFcfa),
+    });
+  }
+
+  async marges(du: string, au: string): Promise<Rapport> {
+    return rapportMarges(await this.detailMarges(du, au));
   }
 
   async depenses(du: string, au: string): Promise<Rapport> {
@@ -1204,6 +1146,13 @@ type Reponse = { setHeader(n: string, v: string): void; end(b: Buffer): void };
 @UseGuards(ConnecteGuard)
 export class RapportsController {
   constructor(@Inject(RapportsService) private readonly service: RapportsService) {}
+
+  @Get('marges/detail')
+  @UseGuards(AdminGuard)
+  detailMarges(@Query('du') du?: string, @Query('au') au?: string) {
+    const p = this.service.periode(du, au);
+    return this.service.detailMarges(p.du, p.au);
+  }
 
   @Get(':type')
   voir(@Req() req: unknown, @Param('type') type: string, @Query('du') du?: string, @Query('au') au?: string) {

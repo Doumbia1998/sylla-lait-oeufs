@@ -23,17 +23,3 @@ export function moyennesAchat(lots: { produitId: number; quantite: number; prixA
   }
   return new Map([...acc].map(([id, a]) => [id, Math.round(a.v / a.q)]));
 }
-
-export function margeDesLignes(lignes: LigneVendue[], prixAchatMoyen: Map<number, number>) {
-  let ventes = 0;
-  let cout = 0;
-  let sansCout = 0;
-  for (const l of lignes) {
-    ventes += l.quantite * l.prixUnitaireFcfa;
-    const c = coutUnitaire(l, prixAchatMoyen);
-    if (c == null) sansCout += l.quantite * l.prixUnitaireFcfa;
-    else cout += l.quantite * c;
-  }
-  // Les ventes dont le coût est inconnu ne comptent pas dans la marge.
-  return { ventes, cout, marge: ventes - sansCout - cout, sansCout };
-}

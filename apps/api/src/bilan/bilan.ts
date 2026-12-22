@@ -62,7 +62,11 @@ export function moisEntre(du: string, au: string): string[] {
 }
 
 /** Les chiffres du compte de résultat d'une liste (une année, un mois). */
-export function resultat(d: Pick<DonneesBilan, 'ventes' | 'pertes' | 'depenses'>) {
+export function resultat(d: {
+  ventes: Pick<VenteBilan, 'ventesFcfa' | 'coutFcfa'>[];
+  pertes: Pick<PerteBilan, 'coutFcfa'>[];
+  depenses: Pick<DepenseBilan, 'montantFcfa'>[];
+}) {
   const ventes = somme(d.ventes, (v) => v.ventesFcfa);
   const achats = somme(d.ventes, (v) => v.coutFcfa ?? 0);
   const sansCout = somme(d.ventes.filter((v) => v.coutFcfa == null), (v) => v.ventesFcfa);
@@ -217,7 +221,7 @@ export function rapportBilan(d: DonneesBilan, du: string, au: string): Rapport {
     ],
     note:
       (meilleur ? `Meilleur mois : ${meilleur[0]} (${Math.round(meilleur[5] as number).toLocaleString('fr-FR')} FCFA de résultat). ` : '') +
-      'Ventes : commandes livrées. Achats : le coût d’achat des produits vendus (coût de revient du produit, sinon prix d’achat moyen des lots) ; c’est ce que la ferme doit aux fournisseurs pour ces ventes. ' +
+      'Ventes : commandes livrées. Achats : le coût d’achat des produits vendus (coût noté à la vente, sinon prix d’achat moyen des lots, sinon coût écrit sur la fiche) ; c’est ce que la ferme doit aux fournisseurs pour ces ventes. ' +
       'Pertes : coût des produits cassés, périmés ou tournés. Dépenses : menu « Dépenses ». ' +
       'Résultat = ventes − achats − pertes − dépenses. L’argent du bailleur n’est ni un gain ni un coût : il compte seulement dans ce que la ferme doit.' +
       (r.sansCout ? ' Attention : certaines ventes n’ont pas de coût d’achat connu ; remplir le coût dans « Produits et prix » pour un résultat juste.' : ''),

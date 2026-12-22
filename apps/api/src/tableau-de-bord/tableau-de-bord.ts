@@ -1,11 +1,13 @@
 import { Controller, Get, Inject, Injectable, UseGuards } from '@nestjs/common';
-import { and, eq, gte, ne, sql } from 'drizzle-orm';
+import { and, ne, sql } from 'drizzle-orm';
 import { ConnecteGuard } from '../auth/auth';
 import { Config } from '../config';
 import { debutDuMois, jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { DB, Db } from '../db/client';
-import { commandes, depenses, lignesCommande, pertes } from '../db/schema';
+import { resultat } from '../bilan/bilan';
+import { commandes } from '../db/schema';
+import { RapportsService } from '../rapports/rapports';
 import { StockService } from '../stock/stock';
 import { jourEffectifEntre } from '../commandes/jour-effectif';
 
@@ -15,6 +17,7 @@ export class TableauDeBordService {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: Config,
     @Inject(StockService) private readonly stock: StockService,
+    @Inject(RapportsService) private readonly rapports: RapportsService,
   ) {}
 
   async resume() {
@@ -30,40 +33,22 @@ export class TableauDeBordService {
       // Une commande compte le jour où elle est livrée (ou le jour prévu si elle ne l'est pas encore).
       .where(and(jourEffectifEntre(this.config.TZ_ENTREPRISE, jour, jour), ne(commandes.statut, 'annulee')));
 
-    // Marge du mois : commandes livrées − coût des produits − pertes.
-    const [ventesMois] = await this.db
-      .select({
-        ventes: sql<number>`coalesce(sum(${lignesCommande.quantite} * ${lignesCommande.prixUnitaireFcfa}), 0)::int`,
-        cout: sql<number>`coalesce(sum(${lignesCommande.quantite} * ${lignesCommande.coutUnitaireFcfa}), 0)::int`,
-      })
-      .from(lignesCommande)
-      .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
-      .where(and(eq(commandes.statut, 'livree'), jourEffectifEntre(this.config.TZ_ENTREPRISE, mois, jour)));
-
-    const [pertesMois] = await this.db
-      .select({ total: sql<number>`coalesce(sum(${pertes.coutFcfa}), 0)::int` })
-      .from(pertes)
-      .where(gte(pertes.creeLe, new Date(`${mois}T00:00:00Z`)));
-
-    const [depensesMois] = await this.db
-      .select({ total: sql<number>`coalesce(sum(${depenses.montantFcfa}), 0)::int` })
-      .from(depenses)
-      .where(gte(depenses.jour, mois));
+    // Bénéfice du mois : les mêmes règles que le bilan et le menu « Marges ».
+    const r = resultat(await this.rapports.donneesResultat(mois, jour));
 
     const aEcouler = await this.stock.aEcouler(12);
-    const margeNette = ventesMois.ventes - ventesMois.cout - pertesMois.total - depensesMois.total;
 
     return {
       jour,
       ventesDuJourFcfa: duJour.ventes,
       commandesDuJour: duJour.nombre,
       mois: {
-        ventesFcfa: ventesMois.ventes,
-        coutProduitsFcfa: ventesMois.cout,
-        pertesFcfa: pertesMois.total,
-        depensesFcfa: depensesMois.total,
-        margeNetteFcfa: margeNette,
-        margePourcent: ventesMois.ventes ? Math.round((margeNette / ventesMois.ventes) * 100) : 0,
+        ventesFcfa: r.ventes,
+        coutProduitsFcfa: r.achats,
+        pertesFcfa: r.pertes,
+        depensesFcfa: r.depenses,
+        margeNetteFcfa: r.resultat,
+        margePourcent: r.ventes ? Math.round((r.resultat / r.ventes) * 100) : 0,
       },
       lotsAEcouler: aEcouler.map((x) => ({
         code: x.lot.code,

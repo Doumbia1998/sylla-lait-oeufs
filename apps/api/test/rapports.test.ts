@@ -60,7 +60,7 @@ describe('PDF', () => {
   });
 });
 
-import { margeDesLignes, moyennesAchat } from '../src/rapports/marge';
+import { coutUnitaire, moyennesAchat } from '../src/rapports/marge';
 describe('marge', () => {
   it('utilise le coût de la ligne, sinon le prix d’achat moyen des lots', () => {
     const moy = moyennesAchat([
@@ -69,15 +69,10 @@ describe('marge', () => {
       { produitId: 2, quantite: 5, prixAchatFcfa: null },
     ]);
     expect(moy.get(1)).toBe(230);
-    const m = margeDesLignes(
-      [
-        { produitId: 1, jour: '2026-12-17', quantite: 10, prixUnitaireFcfa: 300, coutUnitaireFcfa: 0 },
-        { produitId: 3, jour: '2026-12-17', quantite: 2, prixUnitaireFcfa: 2500, coutUnitaireFcfa: 2000 },
-        { produitId: 2, jour: '2026-12-17', quantite: 4, prixUnitaireFcfa: 350, coutUnitaireFcfa: 0 },
-      ],
-      moy,
-    );
-    expect(m).toEqual({ ventes: 9400, cout: 6300, marge: 1700, sansCout: 1400 });
+    const cout = (produitId: number, coutUnitaireFcfa: number) => coutUnitaire({ produitId, jour: '2026-12-17', quantite: 1, prixUnitaireFcfa: 300, coutUnitaireFcfa }, moy);
+    expect(cout(1, 0)).toBe(230);
+    expect(cout(3, 2000)).toBe(2000);
+    expect(cout(2, 0)).toBeNull();
   });
 });
 
