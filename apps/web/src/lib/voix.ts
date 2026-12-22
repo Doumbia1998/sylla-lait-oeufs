@@ -4,17 +4,17 @@ import { jeton } from './api-gestion';
 
 export type Voix = 'homme1' | 'homme2' | 'femme1' | 'femme2';
 export const VOIX: { id: Voix; label: string }[] = [
-  { id: 'homme1', label: 'Homme 1' },
-  { id: 'homme2', label: 'Homme 2 (grave)' },
   { id: 'femme1', label: 'Femme 1' },
   { id: 'femme2', label: 'Femme 2 (grave)' },
+  { id: 'homme1', label: 'Homme 1' },
+  { id: 'homme2', label: 'Homme 2 (grave)' },
 ];
 
 const CLE = 'voix-assistant';
 /** Voix choisie sur ce téléphone. */
 export function voixChoisie(): Voix {
   const v = typeof window === 'undefined' ? null : localStorage.getItem(CLE);
-  return VOIX.find((x) => x.id === v)?.id ?? 'homme1';
+  return VOIX.find((x) => x.id === v)?.id ?? 'femme1';
 }
 export function choisirVoix(v: Voix) {
   localStorage.setItem(CLE, v);
