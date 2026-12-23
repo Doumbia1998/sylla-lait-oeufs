@@ -15,7 +15,7 @@ export const resteClient = (c: Client) => c.situation.soldeFcfa;
 export const resteFournisseur = (f: Fournisseur) => f.situation.resteAPayerFcfa;
 
 /** Ignore les accents et les majuscules : « konate » trouve « Konaté ». */
-const simple = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+export const simple = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 type Ligne = { id: number; nom: string; telephone: string; paye: number; reste: number; retard?: boolean };
 

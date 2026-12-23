@@ -14,7 +14,7 @@ import { rapportInvestissements, situation as situationBailleur } from '../inves
 import { DonneesBilan, rapportBilan } from '../bilan/bilan';
 import { situationFournisseur } from '../fournisseurs/situation';
 import { dateFr, fcfaTexte, Rapport, somme, taux } from './document';
-import { TELEPHONE_DIVERS } from '../ventes/regles';
+import { fraisPourLaFerme, recuParLaFerme, TELEPHONE_DIVERS } from '../ventes/regles';
 import { coutUnitaire, moyennesAchat } from './marge';
 import { calculerMarges, rapportMarges } from './marges';
 import { resteCommandeSite, resteParCommande, totauxImpayes } from './impayes';
@@ -35,6 +35,13 @@ const TYPES = ['caisse', 'ventes', 'reglements', 'impayes', 'livreurs', 'marges'
 export const JOURS_RETARD = 7;
 type TypeRapport = (typeof TYPES)[number];
 const JOUR = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Argent reçu à la ferme : commande ou vente payée, ou frais de livraison d'une vente mise sur le compte d'un grand client. */
+const payeALaFerme = or(
+  and(ne(commandes.modePaiement, 'credit'), eq(commandes.statutPaiement, 'paye')),
+  and(eq(commandes.modePaiement, 'credit'), eq(commandes.venteDirecte, true), gt(commandes.fraisLivraisonFcfa, 0)),
+);
+const modeRecu = (c: { modePaiement: string }) => (c.modePaiement === 'credit' ? MODES.especes : (MODES[c.modePaiement] ?? c.modePaiement));
 
 @Injectable()
 export class RapportsService {
@@ -230,15 +237,15 @@ export class RapportsService {
       // Payées directement à la ferme : d'avance (mobile money…) ou à la livraison sans livreur.
       // L'argent reçu par un livreur entre dans la caisse par son versement.
       this.db
-        .select({ c: commandes, client: clients.nom })
+        .select({ c: commandes, client: clients.nom, typeLivreur: livreurs.type })
         .from(commandes)
         .innerJoin(clients, eq(clients.id, commandes.clientId))
+        .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
         .where(
           and(
             jourPaiementEntre(tz, du, au),
             ne(commandes.statut, 'annulee'),
-            ne(commandes.modePaiement, 'credit'),
-            eq(commandes.statutPaiement, 'paye'),
+            payeALaFerme,
             or(eq(commandes.payeeALaLivraison, false), isNull(commandes.livreurId)),
           ),
         ),
@@ -269,13 +276,13 @@ export class RapportsService {
         mode: MODES[x.r.mode] ?? x.r.mode,
         montantFcfa: x.r.montantFcfa,
       })),
-      ...ventes.map((x): Mouvement => ({
+      ...ventes.filter((x) => recuParLaFerme(x.c, x.typeLivreur) > 0).map((x): Mouvement => ({
         jour: jourPaiement(x.c, tz),
         sens: 'entree',
         categorie: CAISSE.ventes,
-        libelle: `${x.c.venteDirecte ? 'Vente' : 'Commande'} n° ${x.c.id} · ${x.c.acheteurNom ?? x.client}`,
-        mode: MODES[x.c.modePaiement] ?? x.c.modePaiement,
-        montantFcfa: x.c.totalFcfa,
+        libelle: `${x.c.venteDirecte ? (x.c.modePaiement === 'credit' ? 'Livraison de la vente' : 'Vente') : 'Commande'} n° ${x.c.id} · ${x.c.acheteurNom ?? x.client}`,
+        mode: modeRecu(x.c),
+        montantFcfa: recuParLaFerme(x.c, x.typeLivreur),
       })),
       ...vers.map((x): Mouvement => ({
         jour: x.v.jour,
@@ -406,18 +413,18 @@ export class RapportsService {
       .where(and(jourEffectifEntre(tz, du, au), ne(commandes.statut, 'annulee')))
       .orderBy(asc(commandes.livreeLe), asc(commandes.id));
     // Payées avant la livraison (mobile money…) ou sur place, sans passer par un livreur.
-    const avance = await this.db
-      .select({ c: commandes })
+    const avance = (await this.db
+      .select({ c: commandes, typeLivreur: livreurs.type })
       .from(commandes)
+      .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
       .where(
         and(
           jourPaiementEntre(tz, du, au),
           ne(commandes.statut, 'annulee'),
-          ne(commandes.modePaiement, 'credit'),
-          eq(commandes.statutPaiement, 'paye'),
+          payeALaFerme,
           eq(commandes.payeeALaLivraison, false),
         ),
-      );
+      )).filter((x) => recuParLaFerme(x.c, x.typeLivreur) > 0);
     // Argent reçu en main par un livreur à la livraison (produits + frais).
     const parLivreurs = cmd.filter((x) => x.c.statut === 'livree' && (x.c.encaisseFcfa ?? 0) > 0);
     const vers = await this.db
@@ -431,7 +438,7 @@ export class RapportsService {
     const jours = [...new Set([...regs.map((x) => x.r.recuLe), ...avance.map((x) => jourPaiement(x.c, tz)), ...parLivreurs.map(jourDe), ...vers.map((x) => x.v.jour)])].sort();
     const parJour = jours.map((j) => {
       const a = somme(regs.filter((x) => x.r.recuLe === j), (x) => x.r.montantFcfa);
-      const b = somme(avance.filter((x) => jourPaiement(x.c, tz) === j), (x) => x.c.totalFcfa);
+      const b = somme(avance.filter((x) => jourPaiement(x.c, tz) === j), (x) => recuParLaFerme(x.c, x.typeLivreur));
       const c = somme(parLivreurs.filter((x) => jourDe(x) === j), (x) => x.c.encaisseFcfa ?? 0);
       const v = somme(vers.filter((x) => x.v.jour === j), (x) => x.v.montantFcfa);
       return [j, a, b, c, a + b + c, v];
@@ -439,7 +446,7 @@ export class RapportsService {
     const parMode = new Map<string, number>();
     const ajouter = (m: string, v: number) => parMode.set(m, (parMode.get(m) ?? 0) + v);
     for (const x of regs) ajouter(MODES[x.r.mode] ?? x.r.mode, x.r.montantFcfa);
-    for (const x of avance) ajouter(MODES[x.c.modePaiement] ?? x.c.modePaiement, x.c.totalFcfa);
+    for (const x of avance) ajouter(modeRecu(x.c), recuParLaFerme(x.c, x.typeLivreur));
     for (const x of parLivreurs) ajouter('Espèces reçues par les livreurs', x.c.encaisseFcfa ?? 0);
 
     const noms = [...new Set([...parLivreurs.map((x) => x.livreur ?? '?'), ...vers.map((x) => x.livreur)])].sort();
@@ -451,7 +458,7 @@ export class RapportsService {
     });
 
     const totalRegs = somme(regs, (x) => x.r.montantFcfa);
-    const totalAvance = somme(avance, (x) => x.c.totalFcfa);
+    const totalAvance = somme(avance, (x) => recuParLaFerme(x.c, x.typeLivreur));
     const totalLivreurs = somme(parLivreurs, (x) => x.c.encaisseFcfa ?? 0);
     const totalVerse = somme(vers, (x) => x.v.montantFcfa);
     const frais = somme(cmd.filter((x) => x.c.statut === 'livree'), (x) => x.c.fraisLivraisonFcfa);
@@ -571,13 +578,14 @@ export class RapportsService {
       new Map(regle.map((r) => [r.clientId, r.total])),
     );
     const site = await this.db
-      .select()
+      .select({ c: commandes, typeLivreur: livreurs.type })
       .from(commandes)
+      .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
       .where(and(ne(commandes.modePaiement, 'credit'), eq(commandes.statut, 'livree'), eq(commandes.statutPaiement, 'en_attente')));
     const items = [
       ...restes.map((r) => ({ commandeId: r.id, clientId: r.clientId, date: r.date, montantFcfa: r.resteFcfa, type: 'Grand client (crédit)' })),
       ...site
-        .map((c) => ({ commandeId: c.id, clientId: c.clientId, date: c.dateLivraison, montantFcfa: resteCommandeSite(c), type: c.venteDirecte ? 'Vente, non payée' : 'Livrée, non payée' }))
+        .map(({ c, typeLivreur }) => ({ commandeId: c.id, clientId: c.clientId, date: c.dateLivraison, montantFcfa: resteCommandeSite(c) + fraisPourLaFerme(c, typeLivreur), type: c.venteDirecte ? 'Vente, non payée' : 'Livrée, non payée' }))
         .filter((x) => x.montantFcfa > 0),
     ];
     const infos = await this.db.select({ id: clients.id, nom: clients.nom, telephone: clients.telephone }).from(clients);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { codeRecu, idDuRecu, lienWhatsapp, recuEnPdf } from '../src/ventes/recu';
-import { memeNom } from '../src/ventes/regles';
+import { fraisPourLaFerme, memeNom, recuParLaFerme } from '../src/ventes/regles';
 
 const lignes = [{ nom: 'Lait frais Bouteille 500 ml', quantite: 2, prixUnitaireFcfa: 300 }];
 
@@ -25,6 +25,31 @@ describe('message WhatsApp', () => {
     expect(t).toContain('(payé)');
     expect(t).toContain('Livreur : Moussa');
     expect(t).toContain('https://syllaferme.com/api/recu/x');
+    expect(t).not.toContain('Livraison');
+  });
+  it('ajoute la livraison au total', () => {
+    const v = { id: 12, client: 'Awa', telephone: '76112233', totalFcfa: 600, paye: true, lignes, factureUrl: 'x', quartierLivre: 'Kalaban Coura' };
+    const texte = (fraisLivraisonFcfa: number) => new URL(lienWhatsapp({ ...v, fraisLivraisonFcfa })).searchParams.get('text')!.replace(/\s/g, ' ');
+    expect(texte(1000)).toContain('Livraison à Kalaban Coura : 1 000 FCFA');
+    expect(texte(1000)).toContain('Total : 1 600 FCFA');
+    expect(texte(0)).toContain('Livraison à Kalaban Coura : offerte');
+    expect(texte(0)).toContain('Total : 600 FCFA');
+  });
+});
+
+describe('frais de livraison d’une vente', () => {
+  const vente = { venteDirecte: true, fraisLivraisonFcfa: 1000, totalFcfa: 5000, modePaiement: 'especes' };
+  it('entrent dans la caisse avec les produits, sauf avec un livreur externe', () => {
+    expect(recuParLaFerme(vente, null)).toBe(6000);
+    expect(recuParLaFerme(vente, 'ferme')).toBe(6000);
+    expect(recuParLaFerme(vente, 'externe')).toBe(5000);
+  });
+  it('sont seuls reçus quand un grand client met les produits sur son compte', () => {
+    expect(recuParLaFerme({ ...vente, modePaiement: 'credit' }, 'ferme')).toBe(1000);
+    expect(recuParLaFerme({ ...vente, modePaiement: 'credit' }, 'externe')).toBe(0);
+  });
+  it('ne changent rien pour une commande du site', () => {
+    expect(fraisPourLaFerme({ ...vente, venteDirecte: false }, 'ferme')).toBe(0);
   });
 });
 
