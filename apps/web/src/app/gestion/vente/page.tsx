@@ -38,6 +38,7 @@ type Vente = {
   whatsappUrl: string | null;
   lignes: { id: number; nom: string; format: string; quantite: number; prixUnitaireFcfa: number }[];
 };
+type Stock = { produitId: number; disponible: number; reserve: number; expire: number };
 type Liste = { jour: string; ventes: Vente[]; impayees: Vente[] };
 
 const MODES = [
@@ -94,6 +95,7 @@ export default function PageVente() {
   const [admin, setAdmin] = useState(false);
   useEffect(() => setAdmin(utilisateurConnecte()?.role === 'admin'), []);
   const [produits, setProduits] = useState<Produit[] | null>(null);
+  const [stock, setStock] = useState<Map<number, Stock> | null>(null);
   const [clients, setClients] = useState<Client[]>([]);
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
   const [livreurId, setLivreurId] = useState<number | null>(null);
@@ -117,6 +119,7 @@ export default function PageVente() {
 
   const charger = useCallback(() => {
     apiGestion<Produit[]>('/produits').then(setProduits).catch((e) => setErreur(e.message));
+    apiGestion<Stock[]>('/ventes/stock').then((l) => setStock(new Map(l.map((s) => [s.produitId, s])))).catch((e) => setErreur(e.message));
     apiGestion<Client[]>('/ventes/clients').then(setClients).catch(() => {});
     apiGestion<Livreur[]>('/livreurs').then(setLivreurs).catch(() => {});
     apiGestion<Zone[]>('/zones/toutes').then(setZones).catch(() => {});
@@ -132,6 +135,10 @@ export default function PageVente() {
   const prixDe = (p: Produit) => (prix[p.id] ? Number(prix[p.id]) : p.prixFcfa);
   const panier = (produits ?? []).filter((p) => (quantites[p.id] ?? 0) > 0);
   const total = panier.reduce((s, p) => s + quantites[p.id] * (prixDe(p) ?? 0), 0);
+  /** Quantité que l'on peut vendre. null = pas encore connue. */
+  const dispoDe = (p: Produit) => (stock ? (stock.get(p.id)?.disponible ?? 0) : null);
+  const depasse = (p: Produit) => (quantites[p.id] ?? 0) > (dispoDe(p) ?? Infinity);
+  const manques = panier.filter(depasse);
   const unites = panier.reduce((s, p) => s + quantites[p.id], 0);
 
   const zone = zones.find((z) => z.id === zoneId);
@@ -140,8 +147,8 @@ export default function PageVente() {
   const livreurExterne = livreurs.find((l) => l.id === livreurId)?.type === 'externe';
 
   function mettre(p: Produit, q: number) {
-    const max = p.disponible ?? 5000;
-    setQuantites({ ...quantites, [p.id]: Math.max(0, Math.min(q, max)) });
+    // Une quantité trop grande reste affichée avec une alerte, et la vente est bloquée.
+    setQuantites({ ...quantites, [p.id]: Math.max(0, Math.min(q, 5000)) });
     setFait(null);
     setErreur(null);
   }
@@ -151,6 +158,7 @@ export default function PageVente() {
     setErreur(null);
     setFait(null);
     if (!panier.length) return setErreur('Choisissez au moins un produit avec le bouton +.');
+    if (manques.length) return setErreur(`Stock insuffisant pour ${manques.map((p) => `« ${p.nom} ${p.format} »`).join(', ')}. Baissez la quantité.`);
     if (!divers && !client) return setErreur('Choisissez le client dans la liste.');
     const sansPrix = panier.find((p) => !prixDe(p));
     if (sansPrix) return setErreur(`Mettez le prix de « ${sansPrix.nom} ${sansPrix.format} ».`);
@@ -323,25 +331,31 @@ export default function PageVente() {
             <ul className={css.produits}>
               {produits.map((p) => {
                 const q = quantites[p.id] ?? 0;
-                const fini = p.disponible === 0;
+                const dispo = dispoDe(p);
+                const fini = dispo === 0;
+                const trop = depasse(p);
+                const s = stock?.get(p.id);
                 const bloque = fini || (!p.prixFcfa && !admin);
                 return (
-                  <li key={p.id} className={`${css.produit} ${q > 0 ? css.pris : ''} ${bloque ? css.fini : ''}`}>
+                  <li key={p.id} className={`${css.produit} ${trop ? css.trop : q > 0 ? css.pris : ''} ${bloque && !q ? css.fini : ''}`}>
                     <div className={css.ligne}>
                       <span className={css.infos}>
                         <strong>{p.nom}</strong>
                         <span>{p.format}</span>
                         <small>
                           {p.prixFcfa ? fcfa(p.prixFcfa) : 'Prix pas encore fixé'}
-                          {p.disponible != null && ` · ${fini ? 'épuisé' : `reste ${p.disponible}`}`}
                         </small>
+                        {dispo !== null && <span className={`${css.stock} ${fini ? css.vide : ''}`}>{fini ? 'Épuisé : 0 en stock' : `Stock : ${dispo}`}</span>}
+                        {!!s?.reserve && <small>{s.reserve} réservé{s.reserve > 1 ? 's' : ''} pour les commandes</small>}
+                        {!!s?.expire && <small>{s.expire} périmé{s.expire > 1 ? 's' : ''}, pas à vendre</small>}
                       </span>
                       <span className={css.quantite}>
                         <button type="button" onClick={() => mettre(p, q - 1)} disabled={q === 0} aria-label={`Enlever ${p.nom} ${p.format}`}>−</button>
-                        <input inputMode="numeric" value={q || ''} placeholder="0" disabled={bloque} aria-label={`Quantité de ${p.nom} ${p.format}`} onChange={(e) => mettre(p, Number(chiffres(e.target.value)))} />
-                        <button type="button" onClick={() => mettre(p, q + 1)} disabled={bloque || (p.disponible != null && q >= p.disponible)} aria-label={`Ajouter ${p.nom} ${p.format}`}>+</button>
+                        <input inputMode="numeric" value={q || ''} placeholder="0" disabled={bloque && !q} aria-invalid={trop} aria-label={`Quantité de ${p.nom} ${p.format}`} onChange={(e) => mettre(p, Number(chiffres(e.target.value)))} />
+                        <button type="button" onClick={() => mettre(p, q + 1)} disabled={bloque || (dispo !== null && q >= dispo)} aria-label={`Ajouter ${p.nom} ${p.format}`}>+</button>
                       </span>
                     </div>
+                    {trop && <p className={css.alerteStock} role="alert">⚠️ Stock insuffisant : vous avez mis {q}, il reste {dispo}.</p>}
                     {q > 0 && (
                       <div className={css.prix}>
                         {admin ? (
@@ -399,12 +413,17 @@ export default function PageVente() {
           {erreur && <p className={`erreur ${css.rate}`} role="alert">{erreur}</p>}
         </section>
 
-        <div className={css.total}>
+        <div className={`${css.total} ${manques.length ? css.totalBloque : ''}`}>
           <span>
             <strong>{fcfa(panier.length ? total + frais : 0)}</strong>
             <small>{unites ? `${unites} article${unites > 1 ? 's' : ''}${zone ? ` · produits ${fcfa(total)} + livraison ${frais ? fcfa(frais) : 'offerte'}` : ''}` : 'Aucun produit choisi'}</small>
+            {manques.length > 0 ? (
+              <small className={css.stockBas}>⚠️ Stock insuffisant : {manques.map((p) => `${p.nom} ${p.format}, il reste ${dispoDe(p)}`).join(' ; ')}</small>
+            ) : stock && panier.length > 0 && (
+              <small className={css.stockBas}>{panier.length > 2 ? `Stock suffisant pour les ${panier.length} produits` : `Disponible : ${panier.map((p) => `${dispoDe(p)} ${p.nom} ${p.format}`).join(' · ')}`}</small>
+            )}
           </span>
-          <button className="bouton vert" disabled={envoi || !panier.length}>{envoi ? 'Un instant…' : 'Vendre'}</button>
+          <button className="bouton vert" disabled={envoi || !panier.length || manques.length > 0}>{envoi ? 'Un instant…' : 'Vendre'}</button>
         </div>
       </form>
 
