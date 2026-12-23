@@ -2,17 +2,18 @@ import { BadRequestException, Body, Controller, Get, Inject, Injectable, NotFoun
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { ConnecteGuard, Utilisateur, utilisateurDe } from '../auth/auth';
+import { fraisDeLivraison } from '../commandes/commandes';
 import { jourActuel } from '../commun/dates';
 import { CONFIG } from '../commun/tokens';
 import { ZodPipe } from '../commun/zod.pipe';
 import { Config } from '../config';
 import { DB, Db } from '../db/client';
-import { clients, commandes, lignesCommande, livreurs, lots, produits } from '../db/schema';
+import { clients, commandes, lignesCommande, livreurs, lots, produits, zones } from '../db/schema';
 import { GrandsClientsService } from '../grands-clients/grands-clients';
 import { fcfaTexte } from '../rapports/document';
 import { disponibilites, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
 import { codeRecu, idDuRecu, lienWhatsapp, recuEnPdf } from './recu';
-import { erreurClientDivers, memeNom, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
+import { erreurClientDivers, fraisPourLaFerme, memeNom, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
 
 /** Vide = pas de numéro ; sinon 8 chiffres, avec ou sans +223. */
 const telephoneFacultatif = z
@@ -50,6 +51,8 @@ export const nouvelleVenteSchema = z.object({
   paiement: z.enum(['especes', 'orange_money', 'moov_money', 'wave', 'plus_tard']),
   /** Livreur qui apporte les produits au client. Absent = le client repart avec. */
   livreurId: z.number().int().positive().optional(),
+  /** Quartier livré : ses frais s'ajoutent au total de la facture. Absent = pas de livraison. */
+  zoneId: z.number().int().positive().optional(),
 });
 export type NouvelleVente = z.infer<typeof nouvelleVenteSchema>;
 const payerSchema = z.object({ mode: z.enum(['especes', 'orange_money', 'moov_money', 'wave']) });
@@ -76,7 +79,7 @@ export class VentesService {
   async clients() {
     const [liste, grands] = await Promise.all([
       this.db
-        .select({ id: clients.id, nom: clients.nom, telephone: clients.telephone, quartier: clients.quartier, grandClient: clients.grandClient })
+        .select({ id: clients.id, nom: clients.nom, telephone: clients.telephone, quartier: clients.quartier, grandClient: clients.grandClient, livraisonGratuiteDes: clients.livraisonGratuiteDes })
         .from(clients)
         .where(ne(clients.telephone, TELEPHONE_DIVERS))
         .orderBy(asc(clients.nom)),
@@ -115,8 +118,13 @@ export class VentesService {
     const [livreur] = d.livreurId === undefined ? [] : await this.db.select().from(livreurs).where(and(eq(livreurs.id, d.livreurId), eq(livreurs.actif, true)));
     if (d.livreurId !== undefined && !livreur) throw new BadRequestException("Ce livreur n'est plus disponible. Rechargez la page.");
 
+    const [zone] = d.zoneId === undefined ? [] : await this.db.select().from(zones).where(and(eq(zones.id, d.zoneId), eq(zones.actif, true)));
+    if (d.zoneId !== undefined && !zone) throw new BadRequestException("Ce quartier n'est plus livré. Rechargez la page.");
+
     return this.db.transaction(async (tx) => {
-      const client = await this.trouverClient(tx, d);
+      const client = await this.trouverClient(tx, d, zone?.nom);
+      const unites = completes.reduce((s, l) => s + l.quantite, 0);
+      const fraisLivraisonFcfa = zone ? fraisDeLivraison(zone.fraisFcfa, unites, client.livraisonGratuiteDes) : 0;
       if (plusTard && client.grandClient) {
         const { situation } = await this.grandsClients.situation(client.id);
         const dispo = situation.creditDisponibleFcfa;
@@ -144,6 +152,8 @@ export class VentesService {
           acheteurNom,
           venteDirecte: true,
           livreurId: livreur?.id,
+          zoneId: zone?.id,
+          fraisLivraisonFcfa,
           statut: 'livree',
           livreeLe: maintenant,
           dateLivraison: this.aujourdhui(),
@@ -160,14 +170,15 @@ export class VentesService {
       return {
         id: v.id,
         totalFcfa,
+        fraisLivraisonFcfa,
         client: nom,
         plusTard,
-        ...this.liens({ id: v.id, client: nom, telephone: client.telephone, totalFcfa, paye: !plusTard, livreur: livreur?.nom, lignes: completes }),
+        ...this.liens({ id: v.id, client: nom, telephone: client.telephone, totalFcfa, fraisLivraisonFcfa, quartierLivre: zone?.nom, paye: !plusTard, livreur: livreur?.nom, lignes: completes }),
       };
     });
   }
 
-  private async trouverClient(tx: Pick<Db, 'select' | 'insert'>, d: NouvelleVente) {
+  private async trouverClient(tx: Pick<Db, 'select' | 'insert'>, d: NouvelleVente, quartier?: string) {
     if (d.clientId !== undefined) {
       const [c] = await tx.select().from(clients).where(and(eq(clients.id, d.clientId), ne(clients.telephone, TELEPHONE_DIVERS)));
       if (!c) throw new NotFoundException('Client introuvable');
@@ -183,13 +194,13 @@ export class VentesService {
     if (connu) return connu;
     await tx
       .insert(clients)
-      .values({ nom: telephone ? d.divers.nom! : NOM_DIVERS, telephone })
+      .values({ nom: telephone ? d.divers.nom! : NOM_DIVERS, telephone, quartier: telephone ? quartier : undefined })
       .onConflictDoNothing({ target: clients.telephone });
     return (await chercher())[0];
   }
 
   /** Adresse de la facture (PDF) et lien WhatsApp déjà rempli pour le numéro du client (null sans numéro). */
-  private liens(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; livreur?: string | null; lignes: { nom: string; quantite: number; prixUnitaireFcfa: number }[] }) {
+  private liens(v: { id: number; client: string; telephone: string; totalFcfa: number; fraisLivraisonFcfa: number; quartierLivre?: string | null; paye: boolean; livreur?: string | null; lignes: { nom: string; quantite: number; prixUnitaireFcfa: number }[] }) {
     const factureUrl = `${this.config.SITE_URL.replace(/\/$/, '')}/api/recu/${codeRecu(v.id, this.config.JWT_SECRET)}`;
     return { factureUrl, whatsappUrl: v.telephone ? lienWhatsapp({ ...v, factureUrl }) : null };
   }
@@ -199,10 +210,11 @@ export class VentesService {
     const id = idDuRecu(code, this.config.JWT_SECRET);
     const [v] = id
       ? await this.db
-          .select({ c: commandes, nom: clients.nom, telephone: clients.telephone, livreur: livreurs.nom })
+          .select({ c: commandes, nom: clients.nom, telephone: clients.telephone, livreur: livreurs.nom, quartierLivre: zones.nom })
           .from(commandes)
           .innerJoin(clients, eq(clients.id, commandes.clientId))
           .leftJoin(livreurs, eq(livreurs.id, commandes.livreurId))
+          .leftJoin(zones, eq(zones.id, commandes.zoneId))
           .where(and(eq(commandes.id, id), eq(commandes.venteDirecte, true)))
       : [];
     if (!v) throw new NotFoundException('Facture introuvable');
@@ -220,6 +232,8 @@ export class VentesService {
         telephone: v.telephone,
         livreur: v.livreur,
         totalFcfa: v.c.totalFcfa,
+        fraisLivraisonFcfa: v.c.fraisLivraisonFcfa,
+        quartierLivre: v.quartierLivre,
         paiement: v.c.modePaiement === 'credit' ? 'compte' : v.c.statutPaiement === 'paye' ? v.c.modePaiement : 'plus_tard',
         lignes,
       },
@@ -244,8 +258,12 @@ export class VentesService {
       telephone: clients.telephone,
       livreurId: commandes.livreurId,
       livreur: livreurs.nom,
+      typeLivreur: livreurs.type,
+      zoneId: commandes.zoneId,
+      quartierLivre: zones.nom,
+      fraisLivraisonFcfa: commandes.fraisLivraisonFcfa,
     };
-    const base = () => this.db.select(choix).from(commandes).innerJoin(clients, eq(clients.id, commandes.clientId)).leftJoin(livreurs, eq(livreurs.id, commandes.livreurId));
+    const base = () => this.db.select(choix).from(commandes).innerJoin(clients, eq(clients.id, commandes.clientId)).leftJoin(livreurs, eq(livreurs.id, commandes.livreurId)).leftJoin(zones, eq(zones.id, commandes.zoneId));
     const [duJour, impayees] = await Promise.all([
       base().where(and(eq(commandes.venteDirecte, true), eq(commandes.dateLivraison, jour))).orderBy(desc(commandes.id)),
       base()
@@ -268,12 +286,14 @@ export class VentesService {
           .where(inArray(lignesCommande.commandeId, ids))
           .orderBy(asc(lignesCommande.id))
       : [];
-    const complete = ({ acheteurNom, clientNom, ...v }: (typeof duJour)[number]) => {
+    const complete = ({ acheteurNom, clientNom, typeLivreur, ...v }: (typeof duJour)[number]) => {
       const client = acheteurNom ?? clientNom;
       const siennes = lignes.filter((l) => l.commandeId === v.id).map(({ commandeId: _c, ...l }) => l);
       return {
         ...v,
         client,
+        /** Ce que la ferme reçoit quand le client paie (un livreur externe garde ses frais). */
+        aRecevoirFcfa: v.totalFcfa + fraisPourLaFerme({ venteDirecte: true, fraisLivraisonFcfa: v.fraisLivraisonFcfa }, typeLivreur),
         lignes: siennes,
         ...this.liens({ ...v, client, paye: v.statutPaiement === 'paye', lignes: siennes.map((l) => ({ ...l, nom: `${l.nom} ${l.format}` })) }),
       };

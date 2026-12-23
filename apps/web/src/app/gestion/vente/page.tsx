@@ -11,16 +11,21 @@ import { BoutonSupprimer } from '../BoutonSupprimer';
 import { trouves } from '../caisse/Comptes';
 import comptes from '../caisse/caisse.module.css';
 import { useMiseAJourAuto } from '../Cloche';
+import { ChoixQuartier, Zone } from './ChoixQuartier';
 import css from './vente.module.css';
 
-type Client = { id: number; nom: string; telephone: string; quartier: string | null; grandClient: boolean; doitFcfa: number; creditDisponibleFcfa: number | null };
-type Livreur = { id: number; nom: string; actif: boolean };
+type Client = { id: number; nom: string; telephone: string; quartier: string | null; grandClient: boolean; doitFcfa: number; creditDisponibleFcfa: number | null; livraisonGratuiteDes: number | null };
+type Livreur = { id: number; nom: string; actif: boolean; type: 'ferme' | 'externe' };
 type Paiement = 'especes' | 'orange_money' | 'moov_money' | 'wave' | 'plus_tard';
 type Vente = {
   id: number;
   client: string;
   telephone: string;
   totalFcfa: number;
+  fraisLivraisonFcfa: number;
+  zoneId: number | null;
+  quartierLivre: string | null;
+  aRecevoirFcfa: number;
   modePaiement: string;
   statutPaiement: 'en_attente' | 'paye';
   jour: string;
@@ -48,7 +53,7 @@ const chiffres = (v: string) => v.replace(/\D/g, '');
 /** 8 chiffres, sans +223 ni espaces. */
 const numero = (v: string) => v.replace(/[\s.-]/g, '').replace(/^\+223/, '');
 
-function champsVente(v: Vente, livreurs: Livreur[]): Champ[] {
+function champsVente(v: Vente, livreurs: Livreur[], zones: Zone[]): Champ[] {
   return [
     { nom: 'clientNom', label: 'Nom du client', genre: 'texte', valeur: v.client, requis: true },
     {
@@ -71,6 +76,16 @@ function champsVente(v: Vente, livreurs: Livreur[]): Champ[] {
           options: [{ valeur: null, label: 'Sans livreur' }, ...livreurs.filter((l) => l.actif || l.id === v.livreurId).map((l) => ({ valeur: l.id, label: l.nom }))],
         } as Champ]
       : []),
+    ...(zones.length
+      ? [{
+          nom: 'zoneId',
+          label: 'Quartier de livraison',
+          genre: 'choix',
+          valeur: v.zoneId,
+          options: [{ valeur: null, label: 'Pas de livraison' }, ...zones.filter((z) => z.actif || z.id === v.zoneId).map((z) => ({ valeur: z.id, label: `${z.nom} (${fcfa(z.fraisFcfa)})` }))],
+        } as Champ]
+      : []),
+    { nom: 'fraisLivraisonFcfa', label: 'Frais de livraison (FCFA)', genre: 'montant', valeur: v.fraisLivraisonFcfa, aide: 'Changer de quartier met ses frais.' },
   ];
 }
 
@@ -82,6 +97,8 @@ export default function PageVente() {
   const [clients, setClients] = useState<Client[]>([]);
   const [livreurs, setLivreurs] = useState<Livreur[]>([]);
   const [livreurId, setLivreurId] = useState<number | null>(null);
+  const [zones, setZones] = useState<Zone[]>([]);
+  const [zoneId, setZoneId] = useState<number | null>(null);
   const [divers, setDivers] = useState(true);
   const [nom, setNom] = useState('');
   const [tel, setTel] = useState('');
@@ -102,6 +119,7 @@ export default function PageVente() {
     apiGestion<Produit[]>('/produits').then(setProduits).catch((e) => setErreur(e.message));
     apiGestion<Client[]>('/ventes/clients').then(setClients).catch(() => {});
     apiGestion<Livreur[]>('/livreurs').then(setLivreurs).catch(() => {});
+    apiGestion<Zone[]>('/zones/toutes').then(setZones).catch(() => {});
     apiGestion<Liste>(`/ventes?date=${jour}`).then(setListe).catch(() => {});
   }, [jour]);
   useEffect(charger, [charger]);
@@ -115,6 +133,11 @@ export default function PageVente() {
   const panier = (produits ?? []).filter((p) => (quantites[p.id] ?? 0) > 0);
   const total = panier.reduce((s, p) => s + quantites[p.id] * (prixDe(p) ?? 0), 0);
   const unites = panier.reduce((s, p) => s + quantites[p.id], 0);
+
+  const zone = zones.find((z) => z.id === zoneId);
+  const livraisonOfferte = compte?.livraisonGratuiteDes != null && unites >= compte.livraisonGratuiteDes;
+  const frais = zone && !livraisonOfferte ? zone.fraisFcfa : 0;
+  const livreurExterne = livreurs.find((l) => l.id === livreurId)?.type === 'externe';
 
   function mettre(p: Produit, q: number) {
     const max = p.disponible ?? 5000;
@@ -134,7 +157,7 @@ export default function PageVente() {
     if (divers && paiement === 'plus_tard' && (!nom.trim() || !tel.trim())) return setErreur('Pour payer plus tard, mettez le nom et le numéro du client.');
     setEnvoi(true);
     try {
-      const r = await apiGestion<{ id: number; totalFcfa: number; client: string; factureUrl: string; whatsappUrl: string | null }>('/ventes', {
+      const r = await apiGestion<{ id: number; totalFcfa: number; fraisLivraisonFcfa: number; client: string; factureUrl: string; whatsappUrl: string | null }>('/ventes', {
         method: 'POST',
         body: JSON.stringify({
           clientId: client?.id,
@@ -142,10 +165,11 @@ export default function PageVente() {
           lignes: panier.map((p) => ({ produitId: p.id, quantite: quantites[p.id], prixUnitaireFcfa: prix[p.id] ? Number(prix[p.id]) : undefined })),
           paiement,
           livreurId: livreurId ?? undefined,
+          zoneId: zoneId ?? undefined,
         }),
       });
       setFait({
-        texte: `✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa)}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`,
+        texte: `✓ Vente n° ${r.id} enregistrée : ${r.client}, ${fcfa(r.totalFcfa + r.fraisLivraisonFcfa)}${r.fraisLivraisonFcfa ? ` (dont livraison ${fcfa(r.fraisLivraisonFcfa)})` : ''}, ${paiement === 'plus_tard' ? 'à payer plus tard' : `payé en ${nomMode(paiement)}`}.`,
         factureUrl: r.factureUrl,
         whatsappUrl: r.whatsappUrl,
       });
@@ -159,6 +183,7 @@ export default function PageVente() {
       setPrix({});
       setPaiement('especes');
       setLivreurId(null);
+      setZoneId(null);
       haut.current?.scrollIntoView({ behavior: 'smooth' });
       if (jour !== aujourdhui()) setJour(aujourdhui());
       else charger();
@@ -173,11 +198,11 @@ export default function PageVente() {
   }
 
   async function encaisser(v: Vente, mode: string) {
-    if (!confirm(`${v.client} a payé ${fcfa(v.totalFcfa)} en ${nomMode(mode)} ?`)) return;
+    if (!confirm(`${v.client} a payé ${fcfa(v.aRecevoirFcfa)} en ${nomMode(mode)} ?`)) return;
     setErreur(null);
     try {
       await apiGestion(`/ventes/${v.id}/payer`, { method: 'POST', body: JSON.stringify({ mode }) });
-      setFait({ texte: `✓ ${fcfa(v.totalFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.` });
+      setFait({ texte: `✓ ${fcfa(v.aRecevoirFcfa)} reçus de ${v.client} pour la vente n° ${v.id}.` });
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     }
@@ -193,9 +218,10 @@ export default function PageVente() {
           <br />
           <span className="doux">N° {v.id} · {avecDate ? `${dateFr(v.jour)} à ` : ''}{heure(v.creeLe)}{v.par ? ` · ${v.par}` : ''}{v.livreur ? ` · Livreur : ${v.livreur}` : ''}</span>
         </span>
-        <strong style={{ whiteSpace: 'nowrap' }}>{fcfa(v.totalFcfa)}</strong>
+        <strong style={{ whiteSpace: 'nowrap' }}>{fcfa(v.totalFcfa + v.fraisLivraisonFcfa)}</strong>
       </div>
       <div>{v.lignes.map((l) => `${l.quantite} × ${l.nom} ${l.format}`).join(', ')}</div>
+      {(v.quartierLivre || v.fraisLivraisonFcfa > 0) && <div className="doux">Livraison{v.quartierLivre ? ` à ${v.quartierLivre}` : ''} : {v.fraisLivraisonFcfa ? fcfa(v.fraisLivraisonFcfa) : 'offerte'}</div>}
       <div className={css.actions}>
         {v.modePaiement === 'credit' ? (
           <span className="pastille">Sur son compte</span>
@@ -212,13 +238,14 @@ export default function PageVente() {
         )}
         {v.whatsappUrl && <a className={css.lienFacture} href={v.whatsappUrl} target="_blank" rel="noreferrer">WhatsApp</a>}
         <a className={css.lienFacture} href={v.factureUrl} target="_blank" rel="noreferrer">🧾 Facture</a>
-        <BoutonModifier type="commande" id={v.id} libelle={`la vente n° ${v.id}`} champs={champsVente(v, livreurs)} apres={charger} />
+        <BoutonModifier type="commande" id={v.id} libelle={`la vente n° ${v.id}`} champs={champsVente(v, livreurs, zones)} apres={charger} />
         <BoutonSupprimer type="commande" id={v.id} libelle={`la vente n° ${v.id} de ${v.client}`} apres={charger} />
       </div>
     </li>
   );
 
-  const totalJour = (liste?.ventes ?? []).reduce((s, v) => s + v.totalFcfa, 0);
+  const totalJour = (liste?.ventes ?? []).reduce((s, v) => s + v.totalFcfa + v.fraisLivraisonFcfa, 0);
+  const fraisJour = (liste?.ventes ?? []).reduce((s, v) => s + v.fraisLivraisonFcfa, 0);
 
   return (
     <>
@@ -333,7 +360,7 @@ export default function PageVente() {
         </section>
 
         <section className={`carte ${css.etape}`}>
-          <h2>3. Le paiement et le livreur</h2>
+          <h2>3. Le paiement et la livraison</h2>
           <div className={css.choix}>
             {MODES.map((m) => <button key={m.id} type="button" aria-pressed={paiement === m.id} onClick={() => setPaiement(m.id)}>{m.label}</button>)}
             <button type="button" className={css.tard} aria-pressed={paiement === 'plus_tard'} onClick={() => setPaiement('plus_tard')}>Paie plus tard</button>
@@ -355,6 +382,14 @@ export default function PageVente() {
           ) : (
             <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>Pour écrire le nom du livreur sur la facture, ajoutez-le d&apos;abord dans <Link href="/gestion/livreurs">Livreurs</Link>.</p>
           )}
+          {zones.some((z) => z.actif) ? (
+            <ChoixQuartier zones={zones.filter((z) => z.actif)} choisi={zoneId} choisir={(id) => { setZoneId(id); setFait(null); }} />
+          ) : (
+            <p className="doux" style={{ margin: 0, fontSize: '0.9em' }}>Pour ajouter des frais de livraison, mettez d&apos;abord les quartiers et leurs frais dans <Link href="/gestion/livreurs">Livreurs</Link>.</p>
+          )}
+          {zone && livraisonOfferte && <p className="doux" style={{ margin: 0 }}>Livraison offerte à {compte?.nom} dès {compte?.livraisonGratuiteDes} articles.</p>}
+          {frais > 0 && livreurExterne && <p className="doux" style={{ margin: 0 }}>Ce livreur est externe : il garde les {fcfa(frais)} de livraison. Ils sont sur la facture, mais pas dans votre caisse.</p>}
+          {frais > 0 && paiement === 'plus_tard' && compte?.grandClient && <p className="doux" style={{ margin: 0 }}>Seuls les produits vont sur son compte. Les {fcfa(frais)} de livraison sont payés à la réception.</p>}
           {(divers ? numero(tel) : client) && (
             <label style={{ display: 'flex', gap: 10, alignItems: 'center', margin: 0, fontWeight: 400 }}>
               <input type="checkbox" checked={envoyer} onChange={(e) => setEnvoyer(e.target.checked)} style={{ width: 22, minHeight: 22, flex: 'none' }} />
@@ -366,8 +401,8 @@ export default function PageVente() {
 
         <div className={css.total}>
           <span>
-            <strong>{fcfa(total)}</strong>
-            <small>{unites ? `${unites} article${unites > 1 ? 's' : ''}` : 'Aucun produit choisi'}</small>
+            <strong>{fcfa(panier.length ? total + frais : 0)}</strong>
+            <small>{unites ? `${unites} article${unites > 1 ? 's' : ''}${zone ? ` · produits ${fcfa(total)} + livraison ${frais ? fcfa(frais) : 'offerte'}` : ''}` : 'Aucun produit choisi'}</small>
           </span>
           <button className="bouton vert" disabled={envoi || !panier.length}>{envoi ? 'Un instant…' : 'Vendre'}</button>
         </div>
@@ -384,7 +419,7 @@ export default function PageVente() {
         <div className={css.enteteListe}>
           <div>
             <h2>{jour === aujourdhui() ? 'Ventes du jour' : `Ventes du ${dateFr(jour)}`}</h2>
-            <span><strong>{liste?.ventes.length ?? 0}</strong> vente{(liste?.ventes.length ?? 0) > 1 ? 's' : ''} · <strong>{fcfa(totalJour)}</strong></span>
+            <span><strong>{liste?.ventes.length ?? 0}</strong> vente{(liste?.ventes.length ?? 0) > 1 ? 's' : ''} · <strong>{fcfa(totalJour)}</strong>{fraisJour > 0 && ` (dont livraison ${fcfa(fraisJour)})`}</span>
           </div>
           <input type="date" aria-label="Jour des ventes" value={jour} max={aujourdhui()} onChange={(e) => e.target.value && setJour(e.target.value)} />
         </div>

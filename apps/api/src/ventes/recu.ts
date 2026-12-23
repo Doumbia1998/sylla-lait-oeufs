@@ -23,15 +23,20 @@ export function idDuRecu(code: string, secret: string): number | null {
   return timingSafeEqual(Buffer.from(m[2]), Buffer.from(signature(id, secret))) ? id : null;
 }
 
+type Livraison = { fraisLivraisonFcfa?: number; quartierLivre?: string | null };
+const aUneLivraison = (v: Livraison) => !!v.fraisLivraisonFcfa || !!v.quartierLivre;
+const libelleLivraison = (v: Livraison) => (v.quartierLivre ? `Livraison à ${v.quartierLivre}` : 'Livraison');
+
 /** Lien qui ouvre WhatsApp sur la conversation du client, avec la facture déjà écrite. */
-export function lienWhatsapp(v: { id: number; client: string; telephone: string; totalFcfa: number; paye: boolean; livreur?: string | null; lignes: Ligne[]; factureUrl: string }) {
+export function lienWhatsapp(v: { id: number; client: string; telephone: string; totalFcfa: number; fraisLivraisonFcfa?: number; quartierLivre?: string | null; paye: boolean; livreur?: string | null; lignes: Ligne[]; factureUrl: string }) {
   const texte = [
     `*${FERME.nom}* · Facture n° ${v.id}`,
     `Bonjour ${v.client}, merci pour votre achat !`,
     '',
     ...v.lignes.map((l) => `• ${l.quantite} × ${l.nom} : ${fcfaTexte(l.quantite * l.prixUnitaireFcfa)}`),
+    ...(aUneLivraison(v) ? [`• ${libelleLivraison(v)} : ${v.fraisLivraisonFcfa ? fcfaTexte(v.fraisLivraisonFcfa) : 'offerte'}`] : []),
     '',
-    `*Total : ${fcfaTexte(v.totalFcfa)}* (${v.paye ? 'payé' : 'à payer'})`,
+    `*Total : ${fcfaTexte(v.totalFcfa + (v.fraisLivraisonFcfa ?? 0))}* (${v.paye ? 'payé' : 'à payer'})`,
     ...(v.livreur ? [`Livreur : ${v.livreur}`] : []),
     '',
     `Votre facture : ${v.factureUrl}`,
@@ -52,7 +57,7 @@ function logo(doc: PDFKit.PDFDocument, x: number, y: number, cote: number) {
 
 /** Facture au format ticket (80 mm de large), facile à lire sur un téléphone et à imprimer. */
 export function recuEnPdf(
-  v: { id: number; date: Date; client: string; telephone: string; totalFcfa: number; paiement: string; livreur?: string | null; lignes: Ligne[] },
+  v: { id: number; date: Date; client: string; telephone: string; totalFcfa: number; fraisLivraisonFcfa?: number; quartierLivre?: string | null; paiement: string; livreur?: string | null; lignes: Ligne[] },
   tz = 'Africa/Bamako',
 ): Promise<Buffer> {
   const L = 227;
@@ -90,8 +95,15 @@ export function recuEnPdf(
       doc.y += 4;
     }
     trait();
+    const frais = v.fraisLivraisonFcfa ?? 0;
+    if (aUneLivraison(v)) {
+      doc.font('Helvetica').fontSize(9.5).fillColor('#1a1f2b');
+      deux('Produits', fcfaTexte(v.totalFcfa));
+      deux(propre(libelleLivraison(v)), frais ? fcfaTexte(frais) : 'offerte');
+      doc.y += 4;
+    }
     doc.font('Helvetica-Bold').fontSize(13).fillColor('#1a1f2b');
-    deux('Total', fcfaTexte(v.totalFcfa));
+    deux('Total', fcfaTexte(v.totalFcfa + frais));
     doc.y += 5;
     const paye = v.paiement in PAIEMENTS;
     const y = doc.y;
@@ -99,8 +111,8 @@ export function recuEnPdf(
     doc
       .fillColor('#fff')
       .fontSize(10)
-      .text(propre(paye ? PAIEMENTS[v.paiement] : v.paiement === 'compte' ? 'Ajouté à votre compte' : 'À payer'), M, y + 7, { width: large, align: 'center' });
-    doc.fillColor('#5a6070').font('Helvetica').fontSize(8.5).text(propre(`Merci pour votre confiance !\n${FERME.adresse} · ${FERME.site}`), M, y + 34, { width: large, align: 'center' });
+      .text(propre(paye ? PAIEMENTS[v.paiement] : v.paiement === 'compte' ? (frais ? 'Produits ajoutés à votre compte' : 'Ajouté à votre compte') : 'À payer'), M, y + 7, { width: large, align: 'center' });
+    doc.fillColor('#5a6070').font('Helvetica').fontSize(8.5).text(propre(`${v.paiement === 'compte' && frais ? 'Livraison payée à la réception.\n' : ''}Merci pour votre confiance !\n${FERME.adresse} · ${FERME.site}`), M, y + 34, { width: large, align: 'center' });
     return doc.y + 12;
   };
   const options = { margin: 0, info: { Title: `Facture ${v.id} - ${FERME.nom}`, Author: FERME.nom } };
