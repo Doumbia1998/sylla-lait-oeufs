@@ -31,7 +31,7 @@ export default function Produits() {
     try {
       await apiGestion('/stock/verification', { method: 'PUT', body: JSON.stringify({ actif }) });
       setVerifStock(actif);
-      setMessage(actif ? 'Les commandes plus grandes que le stock sont refusées.' : 'Toutes les commandes sont acceptées, même sans stock.');
+      setMessage(actif ? 'Les commandes plus grandes que le stock sont refusées.' : 'Toutes les commandes du site sont acceptées, même sans stock.');
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Erreur');
     }
@@ -84,12 +84,12 @@ export default function Produits() {
         <label className="carte" style={{ display: 'flex', gap: 12, alignItems: 'flex-start', fontWeight: 400, margin: '0 0 14px', cursor: 'pointer' }}>
           <input type="checkbox" checked={verifStock} onChange={(e) => changerVerif(e.target.checked)} style={{ width: 22, minHeight: 22, marginTop: 2, flex: 'none' }} />
           <span>
-            <strong>Vérifier le stock avant d&apos;accepter une commande</strong>
+            <strong>Vérifier le stock avant d&apos;accepter une commande du site</strong>
             <br />
             <span className="doux">
               Le client voit « Disponible », « Plus que 5 » ou « Épuisé ». Si sa commande dépasse le stock, elle est refusée avec un message
               clair, et il peut demander à être prévenu quand le produit revient. Le stock compte les lots saisis dans « Stock et lots »,
-              moins les commandes pas encore livrées.
+              moins les commandes pas encore livrées. Le menu « Vente », lui, refuse toujours de vendre plus que le stock.
             </span>
           </span>
         </label>

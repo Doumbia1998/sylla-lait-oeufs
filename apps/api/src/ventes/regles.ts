@@ -24,7 +24,7 @@ export function messageStockVente(demandes: { produitId: number; quantite: numbe
     .filter((d) => d.quantite > d.reste)
     .map((d) => (d.reste === 0 ? `« ${d.nom} » est épuisé` : `il reste seulement ${d.reste} « ${d.nom} »`));
   if (!manques.length) return null;
-  return `Stock insuffisant : ${manques.join(' ; ')}. Si vous avez reçu des produits, ajoutez-les d'abord dans « Stock et lots ».`;
+  return `Stock insuffisant : ${manques.join(' ; ')}. Si vous avez reçu des produits, enregistrez-les d'abord dans « Achat ».`;
 }
 
 /**

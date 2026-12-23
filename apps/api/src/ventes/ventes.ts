@@ -11,7 +11,7 @@ import { DB, Db } from '../db/client';
 import { clients, commandes, lignesCommande, livreurs, lots, produits, zones } from '../db/schema';
 import { GrandsClientsService } from '../grands-clients/grands-clients';
 import { fcfaTexte } from '../rapports/document';
-import { disponibilites, sortirDuStock, verificationStockActive } from '../stock/disponibilite';
+import { detailStock, disponibilites, sortirDuStock } from '../stock/disponibilite';
 import { codeRecu, idDuRecu, lienWhatsapp, recuEnPdf } from './recu';
 import { erreurClientDivers, fraisPourLaFerme, memeNom, messageStockVente, NOM_DIVERS, regrouper, TELEPHONE_DIVERS } from './regles';
 
@@ -93,6 +93,11 @@ export class VentesService {
     }));
   }
 
+  /** Quantité que l'on peut vendre maintenant, par produit (absent = rien en stock). */
+  stock() {
+    return detailStock(this.db);
+  }
+
   async creer(d: NouvelleVente, par: Utilisateur) {
     const plusTard = d.paiement === 'plus_tard';
     const lignes = regrouper(d.lignes);
@@ -135,10 +140,9 @@ export class VentesService {
 
       // Les lots sont bloqués avant de compter : deux ventes en même temps ne prennent pas le même produit.
       await tx.select({ id: lots.id }).from(lots).where(inArray(lots.produitId, ids)).orderBy(asc(lots.id)).for('update');
-      if (await verificationStockActive(tx)) {
-        const message = messageStockVente(completes, await disponibilites(tx, ids));
-        if (message) throw new BadRequestException(message);
-      }
+      // Une vente sur place remet les produits tout de suite : jamais plus que le stock, même si le site accepte les commandes sans stock.
+      const message = messageStockVente(completes, await disponibilites(tx, ids));
+      if (message) throw new BadRequestException(message);
       for (const l of completes) await sortirDuStock(tx, l.produitId, l.quantite, true);
 
       // Le nom saisi est gardé sur la vente (et la facture) quand la fiche porte un autre nom.
@@ -322,6 +326,11 @@ export class VentesController {
   lister(@Query('date') date?: string) {
     if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('Date AAAA-MM-JJ attendue');
     return this.service.lister(date);
+  }
+
+  @Get('stock')
+  stock() {
+    return this.service.stock();
   }
 
   @Get('clients')

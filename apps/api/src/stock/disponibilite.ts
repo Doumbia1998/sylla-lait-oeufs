@@ -1,8 +1,8 @@
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
 import { Db } from '../db/client';
 import { commandes, lignesCommande, lots, parametres } from '../db/schema';
 
-/** Réglage « refuser une commande quand le stock ne suffit pas » (activé par défaut). */
+/** Réglage « refuser une commande du site quand le stock ne suffit pas » (activé par défaut). Le menu « Vente », lui, refuse toujours. */
 export const CLE_VERIFIER_STOCK = 'verifier_stock';
 export async function verificationStockActive(db: Pick<Db, 'select'>) {
   const [p] = await db.select().from(parametres).where(eq(parametres.cle, CLE_VERIFIER_STOCK));
@@ -14,6 +14,27 @@ export async function verificationStockActive(db: Pick<Db, 'select'>) {
  * moins ce qui est déjà commandé mais pas encore livré.
  */
 export async function disponibilites(db: Pick<Db, 'select'>, produitIds?: number[]) {
+  const { enStock, reserve } = await stockEtReserve(db, produitIds);
+  return calculerDisponible(enStock, reserve);
+}
+
+/** Pour l'écran « Vente » : ce qui peut être vendu, et pourquoi le reste ne peut pas l'être (réservé ou expiré). */
+export async function detailStock(db: Pick<Db, 'select'>) {
+  const [{ enStock, reserve }, expires] = await Promise.all([
+    stockEtReserve(db),
+    db
+      .select({ produitId: lots.produitId, q: sql<number>`sum(${lots.quantiteRestante})::int` })
+      .from(lots)
+      .where(and(gt(lots.quantiteRestante, 0), lte(lots.expireLe, new Date())))
+      .groupBy(lots.produitId),
+  ]);
+  const dispo = calculerDisponible(enStock, reserve);
+  const de = (l: { produitId: number; q: number }[], id: number) => l.find((x) => x.produitId === id)?.q ?? 0;
+  const ids = [...new Set([...enStock, ...reserve, ...expires].map((x) => x.produitId))];
+  return ids.map((id) => ({ produitId: id, disponible: dispo.get(id) ?? 0, reserve: de(reserve, id), expire: de(expires, id) }));
+}
+
+async function stockEtReserve(db: Pick<Db, 'select'>, produitIds?: number[]) {
   const filtreLots = and(gt(lots.quantiteRestante, 0), gt(lots.expireLe, new Date()), produitIds ? inArray(lots.produitId, produitIds) : undefined);
   const enStock = await db
     .select({ produitId: lots.produitId, q: sql<number>`sum(${lots.quantiteRestante})::int` })
@@ -26,7 +47,7 @@ export async function disponibilites(db: Pick<Db, 'select'>, produitIds?: number
     .innerJoin(commandes, eq(commandes.id, lignesCommande.commandeId))
     .where(and(inArray(commandes.statut, ['a_preparer', 'en_route']), produitIds ? inArray(lignesCommande.produitId, produitIds) : undefined))
     .groupBy(lignesCommande.produitId);
-  return calculerDisponible(enStock, reserve);
+  return { enStock, reserve };
 }
 
 export function calculerDisponible(enStock: { produitId: number; q: number }[], reserve: { produitId: number; q: number }[]) {
